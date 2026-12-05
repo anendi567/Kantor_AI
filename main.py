@@ -15,7 +15,7 @@ load_dotenv()
 os.makedirs("static/scenes", exist_ok=True)
 os.makedirs("uploads/scenes", exist_ok=True)
 
-app = FastAPI(title="Kantor 3D AI - Unified Scene & Voice Studio")
+app = FastAPI(title="Kantor 3D AI - Consistent Background & Proportional Camera")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -31,10 +31,18 @@ AGENTS = {
     "Visual Director": (
         "Kamu adalah AI Visual Director di Kantor 3D AI. Buat tepat 4 prompt adegan visual bahasa Inggris "
         "yang selaras dengan 4 adegan naskah, masing-masing 1 baris per adegan tanpa nomor atau bullet. "
-        "Fokus pada interaksi alami antara karakter dan produk dalam pencahayaan sinematik yang menyatu."
+        "Jaga latar tempat, suasana lingkungan, dan pencahayaan tetap konsisten di semua adegan, "
+        "dengan framing kamera yang proporsional dan alami sesuai aksi tiap adegan."
     ),
     "Marketing": "Kamu adalah AI Marketing di Kantor 3D AI. Buat judul viral, caption jualan, dan hashtag TikTok Affiliate / YouTube Shorts."
 }
+
+PROPORTIONAL_CAMERA_GUIDES = [
+    "Proportional medium shot at eye level, balanced headroom, engaging opening hook",
+    "Proportional close-up / detail framing focusing on the product with natural depth of field",
+    "Proportional medium shot with expressive body language explaining the key value",
+    "Proportional medium shot with confident posture and clear closing call to action"
+]
 
 def clear_custom_scenes():
     for fname in os.listdir("uploads/scenes"):
@@ -55,27 +63,60 @@ def split_sentences(text: str, topic: str) -> list:
         sentences.append(sentences[-1])
     return sentences[:4]
 
-def build_flow_prompts(visual_text: str, sentences: list, topic: str, use_char: bool, use_prod: bool) -> list:
+def build_consistent_background(visual_text: str, topic: str, use_bg: bool) -> str:
     clean_vis = re.sub(r'[*#>\-_`]', '', visual_text)
     lines = [re.sub(r'^\d+[\).\s:-]+', '', l).strip() for l in clean_vis.splitlines() if len(l.strip()) > 8]
+    combined = f"{topic} {visual_text}".lower()
+
+    if use_bg:
+        setting_phrase = "the exact uploaded background location with consistent surroundings, street/room layout, and lighting"
+    elif any(k in combined for k in ["jalan", "jalanan", "street", "trotoar", "warung", "ruko", "motor", "indonesia"]):
+        setting_phrase = (
+            "an authentic Indonesian street sidewalk (trotoar) with local shopfronts/warung, tropical trees, "
+            "overhead utility lines, and natural daytime sunlight"
+        )
+    else:
+        setting_phrase = ""
+        if lines:
+            m = re.search(r'(?:in|inside|at|on)\s+(?:a|an|the)\s+([^.,;\n]+)', lines[0], flags=re.IGNORECASE)
+            if m:
+                setting_phrase = m.group(0).strip()
+        if not setting_phrase:
+            setting_phrase = "a consistent modern outdoor/studio location with natural lighting and coherent background details"
+
+    return (
+        f"Consistent background: stay in {setting_phrase} across all 4 scenes, "
+        f"keeping the same environment, background elements, and natural light direction for '{topic}'."
+    )
+
+def build_flow_prompts(visual_text: str, sentences: list, topic: str, use_char: bool, use_prod: bool, use_bg: bool) -> list:
+    clean_vis = re.sub(r'[*#>\-_`]', '', visual_text)
+    lines = [re.sub(r'^\d+[\).\s:-]+', '', l).strip() for l in clean_vis.splitlines() if len(l.strip()) > 8]
+    bg_lock = build_consistent_background(visual_text, topic, use_bg)
+
     prompts = []
     for i in range(4):
-        base_prompt = lines[i] if i < len(lines) else f"Cinematic vertical scene illustrating: {sentences[i]}"
-        extras = [f"Context: {topic}"]
+        base_action = lines[i] if i < len(lines) else f"Action for: {sentences[i]}"
+        parts = [
+            base_action,
+            bg_lock,
+            PROPORTIONAL_CAMERA_GUIDES[i]
+        ]
         if use_char:
-            extras.append("Keep the uploaded character's face, hair, and identity consistent and naturally integrated into the scene")
+            parts.append("Keep the uploaded character's face, hair, and outfit consistent and naturally placed in the environment")
         if use_prod:
-            extras.append("Show the uploaded product naturally held or presented by the character with matching lighting and shadows")
-        extras.append("Vertical 9:16 framing, cohesive lighting, realistic depth, no text or watermarks")
-        prompts.append(f"{base_prompt}. " + ". ".join(extras) + ".")
+            parts.append("Show the uploaded product clearly and naturally integrated with matching lighting and shadows")
+        parts.append("Vertical 9:16 framing, natural proportions, cohesive lighting, no text or watermarks")
+        prompts.append(". ".join(parts) + ".")
     return prompts
 
-def build_unified_scene_script(scene_num: int, visual_prompt: str, voice_text: str) -> str:
+def build_unified_scene_script(scene_num: int, visual_prompt: str, voice_text: str, bg_lock: str) -> str:
     return (
-        f"Scene {scene_num} (Visual + Voice):\n"
-        f"Visual: {visual_prompt}\n"
+        f"Scene {scene_num} [Consistent Background + Proportional Camera + Voice]:\n"
+        f"{bg_lock}\n"
+        f"Camera & Visual: {visual_prompt}\n"
         f"Voiceover (Indonesian): \"{voice_text}\"\n"
-        f"Audio & Delivery: Natural, engaging Indonesian voice matching the character's expression and scene action, synchronized lip/gesture pacing, vertical 9:16."
+        f"Delivery: Natural, engaging Indonesian voice matching the scene and proportional framing, vertical 9:16."
     )
 
 @app.post("/upload-character")
@@ -91,6 +132,13 @@ async def upload_product(file: UploadFile = File(...)):
     img = Image.open(io.BytesIO(content)).convert("RGBA")
     img.save("uploads/product.png", "PNG")
     return {"status": "ok", "message": "Foto produk berhasil diperbarui!"}
+
+@app.post("/upload-background")
+async def upload_background(file: UploadFile = File(...)):
+    content = await file.read()
+    img = Image.open(io.BytesIO(content)).convert("RGB")
+    img.save("uploads/background.jpg", "JPEG", quality=92)
+    return {"status": "ok", "message": "Latar belakang tetap berhasil diperbarui!"}
 
 @app.post("/upload-flow-scenes")
 async def upload_flow_scenes(files: List[UploadFile] = File(...)):
@@ -108,15 +156,17 @@ async def clear_flow_scenes():
     clear_custom_scenes()
     return {"status": "ok", "message": "Mode otomatis AI diaktifkan kembali."}
 
-def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bool, use_prod: bool) -> Image.Image:
+def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bool, use_prod: bool, use_bg: bool) -> Image.Image:
     full_w, full_h = W + 80, H + 140
     flow_path = f"uploads/scenes/flow_{idx+1}.jpg"
     char_path = "uploads/character.png"
     prod_path = "uploads/product.png"
+    bg_path = "uploads/background.jpg"
 
     has_flow = os.path.exists(flow_path)
     has_char = use_char and os.path.exists(char_path)
     has_prod = use_prod and os.path.exists(prod_path)
+    has_bg = use_bg and os.path.exists(bg_path)
 
     base_img = None
 
@@ -127,12 +177,13 @@ def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bo
     if base_img is None and client:
         try:
             contents = []
-            prompt = scene_prompt
+            if has_bg:
+                contents.append(Image.open(bg_path).convert("RGB"))
             if has_char:
                 contents.append(Image.open(char_path).convert("RGB"))
             if has_prod:
                 contents.append(Image.open(prod_path).convert("RGB"))
-            contents.append(prompt)
+            contents.append(scene_prompt)
 
             res = client.models.generate_content(
                 model="gemini-2.5-flash-image",
@@ -168,16 +219,24 @@ def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bo
             except Exception as e2:
                 print(f"[Info imagen-3.0 Scene {idx+1}]: {e2}")
 
+    # Fallback konsisten: memakai latar belakang tetap yang sama di semua adegan
     if base_img is None:
-        palettes = [((15, 23, 42), (30, 58, 138)), ((24, 24, 27), (120, 53, 15)), ((17, 24, 39), (6, 78, 59)), ((30, 27, 75), (131, 24, 67))]
-        c1, c2 = palettes[idx % len(palettes)]
-        base_img = Image.new("RGB", (full_w, full_h), c1)
-        d = ImageDraw.Draw(base_img)
-        for y in range(full_h):
-            r = int(c1[0] + (c2[0] - c1[0]) * (y / full_h))
-            g = int(c1[1] + (c2[1] - c1[1]) * (y / full_h))
-            b = int(c1[2] + (c2[2] - c1[2]) * (y / full_h))
-            d.line([(0, y), (full_w, y)], fill=(r, g, b))
+        if has_bg:
+            bg_raw = Image.open(bg_path).convert("RGB")
+            base_img = ImageOps.fit(bg_raw, (full_w, full_h), Image.Resampling.LANCZOS)
+        else:
+            c1, c2 = (30, 58, 95), (125, 165, 195)
+            base_img = Image.new("RGB", (full_w, full_h), c1)
+            d = ImageDraw.Draw(base_img)
+            for y in range(full_h):
+                r = int(c1[0] + (c2[0] - c1[0]) * (y / full_h))
+                g = int(c1[1] + (c2[1] - c1[1]) * (y / full_h))
+                b = int(c1[2] + (c2[2] - c1[2]) * (y / full_h))
+                d.line([(0, y), (full_w, y)], fill=(r, g, b))
+            # Suasana jalanan/ruang konsisten
+            d.rectangle([0, full_h - 420, full_w, full_h - 240], fill=(71, 85, 105))
+            d.rectangle([0, full_h - 240, full_w, full_h], fill=(100, 116, 139))
+            d.line([(0, full_h - 120), (full_w, full_h - 120)], fill=(250, 204, 21), width=6)
 
         canvas = base_img.convert("RGBA")
         if has_char:
@@ -203,6 +262,16 @@ def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bo
     base_img.save(scene_file, "JPEG", quality=90)
     return base_img
 
+def build_proportional_frame(base_img: Image.Image, prog: float, idx: int, W: int, H: int) -> Image.Image:
+    # Kamera proporsional: gerak zoom halus dan wajar per adegan tanpa kaku
+    base_zoom = 1.0 + (0.04 * (idx % 2))
+    zoom = base_zoom + (0.04 * prog)
+    crop_w = int((W + 80) / zoom)
+    crop_h = int((H + 140) / zoom)
+    left = ((W + 80) - crop_w) // 2
+    top = ((H + 140) - crop_h) // 2
+    return base_img.crop((left, top, left + crop_w, top + crop_h)).resize((W, H), Image.Resampling.BILINEAR)
+
 async def render_video_from_scenes(sentences: list, scenes_bg: list, out_file: str = "output_kantor_ai.mp4"):
     voice_text = ". ".join(sentences) + "."
     communicate = edge_tts.Communicate(voice_text, "id-ID-ArdiNeural")
@@ -214,6 +283,7 @@ async def render_video_from_scenes(sentences: list, scenes_bg: list, out_file: s
     ])
     total_dur = max(4.0, float(res.strip()))
     per_scene = total_dur / len(sentences)
+    blend_window = min(0.25, per_scene * 0.2)
 
     W, H, fps = 720, 1280, 24
     total_frames = int(total_dur * fps)
@@ -231,15 +301,15 @@ async def render_video_from_scenes(sentences: list, scenes_bg: list, out_file: s
     for f_idx in range(total_frames):
         t = f_idx / fps
         s_idx = min(int(t / per_scene), len(sentences) - 1)
-        prog = (t - s_idx * per_scene) / per_scene
+        scene_start = s_idx * per_scene
+        prog = (t - scene_start) / per_scene
 
-        base_img = scenes_bg[s_idx]
-        zoom = 1.0 + (0.08 * prog)
-        crop_w = int((W + 80) / zoom)
-        crop_h = int((H + 140) / zoom)
-        left = ((W + 80) - crop_w) // 2
-        top = ((H + 140) - crop_h) // 2
-        frame = base_img.crop((left, top, left + crop_w, top + crop_h)).resize((W, H), Image.Resampling.BILINEAR)
+        frame = build_proportional_frame(scenes_bg[s_idx], prog, s_idx, W, H)
+
+        if s_idx > 0 and (t - scene_start) < blend_window:
+            alpha = (t - scene_start) / blend_window
+            prev_frame = build_proportional_frame(scenes_bg[s_idx - 1], 1.0, s_idx - 1, W, H)
+            frame = Image.blend(prev_frame, frame, alpha)
 
         overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         odraw = ImageDraw.Draw(overlay)
@@ -267,12 +337,13 @@ HTML_DASHBOARD = """
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Kantor 3D AI - Adegan & Suara Menyatu</title>
+<title>Kantor 3D AI - Latar Konsisten & Kamera Proporsional</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; }
   .header { text-align: center; padding: 10px 0 14px; border-bottom: 1px solid #1e293b; }
   .header h1 { margin: 0; font-size: 1.3rem; color: #38bdf8; }
   .header p { margin: 4px 0 0; font-size: 0.8rem; color: #94a3b8; }
+  .lock-banner { background: #172554; border: 1px solid #3b82f6; border-radius: 10px; padding: 9px 12px; font-size: 0.78rem; color: #bfdbfe; margin-top: 10px; }
   .asset-grid { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 12px 0; }
   .upload-card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 11px; }
   .upload-card.flow-card { border-style: dashed; border-color: #a855f7; }
@@ -316,7 +387,8 @@ HTML_DASHBOARD = """
 <body>
   <div class="header">
     <h1>🏢 Kantor 3D AI Studio</h1>
-    <p>Adegan & Suara Menyatu • Karakter & Produk • Video MP4</p>
+    <p>Latar Konsisten • Kamera Proporsional • Adegan + Suara Menyatu</p>
+    <div class="lock-banner">📍 Mode Aktif: <b>Latar Belakang Konsisten</b> (tetap di lokasi yang sama) + <b>Kamera Proporsional</b> (framing wajar & natural tiap adegan).</div>
   </div>
 
   <div class="asset-grid">
@@ -338,8 +410,17 @@ HTML_DASHBOARD = """
       <div id="prodStatus" class="status-txt">Pilih foto produk dari galeri HP untuk ditampilkan di adegan.</div>
     </div>
 
+    <div class="upload-card">
+      <div class="upload-title">🛣️ 3. Latar Belakang Tetap (Opsional)</div>
+      <div class="upload-row">
+        <input type="file" id="bgFile" accept="image/*" onchange="uploadAsset('bg')">
+        <img id="bgThumb" class="preview-thumb">
+      </div>
+      <div id="bgStatus" class="status-txt">Unggah 1 foto latar (mis. jalanan Indonesia) agar semua adegan tetap di latar yang sama.</div>
+    </div>
+
     <div class="upload-card flow-card">
-      <div class="upload-title">✨ 3. Upload Foto Adegan dari Google Flow (Opsional)</div>
+      <div class="upload-title">✨ 4. Upload Foto Adegan dari Google Flow (Opsional)</div>
       <div class="upload-row">
         <input type="file" id="flowFiles" accept="image/*" multiple onchange="uploadFlowScenes()">
       </div>
@@ -349,7 +430,7 @@ HTML_DASHBOARD = """
   </div>
 
   <div class="input-box">
-    <textarea id="topic" placeholder="Tulis topik konten atau review produk..."></textarea>
+    <textarea id="topic" placeholder="Tulis topik konten atau review produk (mis. review produk di jalanan Indonesia)..."></textarea>
     <button id="runBtn" class="main-btn" onclick="startAgents()">🚀 Jalankan 6 Karyawan AI & Render Video</button>
   </div>
 
@@ -363,13 +444,13 @@ HTML_DASHBOARD = """
     <div class="card"><div class="card-header"><span class="agent-name">🔍 1. Researcher</span><span id="status-Researcher" class="badge">Siap</span></div><div id="out-Researcher" class="output">Menunggu instruksi...</div></div>
     <div class="card"><div class="card-header"><span class="agent-name">✍️ 2. Scriptwriter</span><span id="status-Scriptwriter" class="badge">Siap</span></div><div id="out-Scriptwriter" class="output">Menunggu instruksi...</div></div>
     <div class="card">
-      <div class="card-header"><span class="agent-name">🎬 3. Visual Director (Adegan & Suara Menyatu)</span><span id="status-Visual Director" class="badge">Siap</span></div>
+      <div class="card-header"><span class="agent-name">🎬 3. Visual Director (Latar Konsisten & Kamera Proporsional)</span><span id="status-Visual Director" class="badge">Siap</span></div>
       <div id="out-Visual Director" class="output">Menunggu instruksi...</div>
       <div id="sceneCopyList" class="scene-pack-list"></div>
     </div>
     <div class="card">
       <div class="card-header"><span class="agent-name">🎨 4. Scene Artist</span><span id="status-Scene Artist" class="badge">Siap</span></div>
-      <div id="out-Scene Artist" class="output">Menyiapkan 4 foto adegan...</div>
+      <div id="out-Scene Artist" class="output">Menyiapkan 4 foto adegan dengan latar konsisten...</div>
       <div id="sceneGallery" class="scene-gallery"></div>
     </div>
     <div class="card"><div class="card-header"><span class="agent-name">📢 5. Marketing</span><span id="status-Marketing" class="badge">Siap</span></div><div id="out-Marketing" class="output">Menunggu instruksi...</div></div>
@@ -377,7 +458,7 @@ HTML_DASHBOARD = """
   </div>
 
 <script>
-  let hasChar = false, hasProd = false;
+  let hasChar = false, hasProd = false, hasBg = false;
   let scenePacksCache = [];
 
   function copyText(txt, btnEl) {
@@ -418,7 +499,7 @@ HTML_DASHBOARD = """
     }
     wrap.innerHTML = scenePacksCache.map((p, i) => `
       <div class="scene-pack">
-        <div class="scene-pack-head">Adegan ${i + 1} (Menyatu)</div>
+        <div class="scene-pack-head">Adegan ${i + 1} (Latar Konsisten & Suara Menyatu)</div>
         <div class="sub-label">Paket Adegan + Suara Menyatu:</div>
         <div class="copy-box">${p.unified_script}</div>
         <div class="copy-actions">
@@ -431,21 +512,28 @@ HTML_DASHBOARD = """
   }
 
   async function uploadAsset(type) {
-    const input = document.getElementById(type === 'char' ? 'charFile' : 'prodFile');
+    const map = {
+      char: { input: 'charFile', thumb: 'charThumb', status: 'charStatus', url: '/upload-character', ok: '✅ Foto karakter aktif!' },
+      prod: { input: 'prodFile', thumb: 'prodThumb', status: 'prodStatus', url: '/upload-product', ok: '✅ Foto produk aktif!' },
+      bg:   { input: 'bgFile',   thumb: 'bgThumb',   status: 'bgStatus',   url: '/upload-background', ok: '✅ Latar belakang tetap aktif!' }
+    };
+    const cfg = map[type];
+    const input = document.getElementById(cfg.input);
     if (!input.files.length) return;
     const file = input.files[0];
     const fd = new FormData();
     fd.append('file', file);
-    const statusEl = document.getElementById(type === 'char' ? 'charStatus' : 'prodStatus');
+    const statusEl = document.getElementById(cfg.status);
     statusEl.innerText = '⏳ Mengunggah...';
-    const url = type === 'char' ? '/upload-character' : '/upload-product';
-    const res = await fetch(url, { method: 'POST', body: fd });
+    const res = await fetch(cfg.url, { method: 'POST', body: fd });
     if (res.ok) {
-      if (type === 'char') hasChar = true; else hasProd = true;
-      const thumb = document.getElementById(type === 'char' ? 'charThumb' : 'prodThumb');
+      if (type === 'char') hasChar = true;
+      else if (type === 'prod') hasProd = true;
+      else if (type === 'bg') hasBg = true;
+      const thumb = document.getElementById(cfg.thumb);
       thumb.src = URL.createObjectURL(file);
       thumb.style.display = 'block';
-      statusEl.innerText = type === 'char' ? '✅ Foto karakter aktif!' : '✅ Foto produk aktif!';
+      statusEl.innerText = cfg.ok;
       statusEl.style.color = '#4ade80';
     }
   }
@@ -534,7 +622,7 @@ HTML_DASHBOARD = """
       document.getElementById('status-' + a).innerText = 'Antre';
       document.getElementById('out-' + a).innerText = 'Menunggu giliran...';
     });
-    ws.send(JSON.stringify({ topic, use_char: hasChar, use_prod: hasProd }));
+    ws.send(JSON.stringify({ topic, use_char: hasChar, use_prod: hasProd, use_bg: hasBg }));
   }
 </script>
 </body>
@@ -559,6 +647,7 @@ async def websocket_endpoint(websocket: WebSocket):
             topic = payload.get("topic", "Konten motivasi")
             use_char = payload.get("use_char", False)
             use_prod = payload.get("use_prod", False)
+            use_bg = payload.get("use_bg", False)
 
             if not client:
                 await websocket.send_json({"error": "GEMINI_API_KEY belum diatur di .env"})
@@ -583,13 +672,14 @@ async def websocket_endpoint(websocket: WebSocket):
                 await websocket.send_json({"agent": agent_name, "status": "done", "output": result_text})
 
             sentences = split_sentences(script_output, topic)
-            flow_prompts = build_flow_prompts(visual_output, sentences, topic, use_char, use_prod)
+            bg_lock = build_consistent_background(visual_output, topic, use_bg)
+            flow_prompts = build_flow_prompts(visual_output, sentences, topic, use_char, use_prod, use_bg)
             scene_packs = [
                 {
                     "scene": i + 1,
                     "visual_prompt": flow_prompts[i],
                     "voice_text": sentences[i],
-                    "unified_script": build_unified_scene_script(i + 1, flow_prompts[i], sentences[i])
+                    "unified_script": build_unified_scene_script(i + 1, flow_prompts[i], sentences[i], bg_lock)
                 }
                 for i in range(len(sentences))
             ]
@@ -600,15 +690,15 @@ async def websocket_endpoint(websocket: WebSocket):
                 "scene_packs": scene_packs
             })
 
-            await websocket.send_json({"agent": "Scene Artist", "status": "working", "message": f"Menyiapkan {len(sentences)} foto adegan..."})
+            await websocket.send_json({"agent": "Scene Artist", "status": "working", "message": f"Menyiapkan {len(sentences)} foto adegan dengan latar konsisten..."})
             loop = asyncio.get_event_loop()
-            tasks = [loop.run_in_executor(None, create_scene_image, flow_prompts[i], i, 720, 1280, use_char, use_prod) for i in range(len(sentences))]
+            tasks = [loop.run_in_executor(None, create_scene_image, flow_prompts[i], i, 720, 1280, use_char, use_prod, use_bg) for i in range(len(sentences))]
             scenes_bg = await asyncio.gather(*tasks)
             scene_urls = [f"/static/scenes/scene_{i+1}.jpg" for i in range(len(sentences))]
             await websocket.send_json({
                 "agent": "Scene Artist",
                 "status": "done",
-                "output": f"{len(sentences)} foto adegan siap! Klik gambar di bawah untuk mengunduh satuan.",
+                "output": f"{len(sentences)} foto adegan siap dengan latar konsisten! Klik gambar di bawah untuk mengunduh satuan.",
                 "scenes": scene_urls
             })
 
@@ -617,7 +707,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 model="gemini-3.5-flash-lite",
                 contents=f"{AGENTS['Marketing']}\n\nKonteks proyek sejauh ini:\n{context}"
             )
-            await websocket.send_json({"agent": "Marketing", "status": "done", "output": res_mkt.text or ""})
+            await websocket.send_json({"agent": agent_name if False else "Marketing", "status": "done", "output": res_mkt.text or ""})
 
             await websocket.send_json({"agent": "Video Producer", "status": "working", "message": "Menggabungkan semua adegan & suara narasi ke MP4..."})
             await render_video_from_scenes(sentences, scenes_bg, "output_kantor_ai.mp4")
