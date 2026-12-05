@@ -15,7 +15,7 @@ load_dotenv()
 os.makedirs("static/scenes", exist_ok=True)
 os.makedirs("uploads/scenes", exist_ok=True)
 
-app = FastAPI(title="Kantor 3D AI - Character, Product & Flow Studio")
+app = FastAPI(title="Kantor 3D AI - Unified Scene & Voice Studio")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -24,8 +24,15 @@ client = genai.Client(api_key=API_KEY) if API_KEY else None
 
 AGENTS = {
     "Researcher": "Kamu adalah AI Researcher di Kantor 3D AI. Buat riset singkat, masalah audiens, dan hook viral untuk topik/produk ini.",
-    "Scriptwriter": "Kamu adalah AI Scriptwriter di Kantor 3D AI. Tulis naskah voiceover pendek (4 kalimat pendek dan persuasif) tanpa emoji atau simbol aneh agar siap dibacakan TTS.",
-    "Visual Director": "Kamu adalah AI Visual Director di Kantor 3D AI. Buat 4 prompt visual adegan bahasa Inggris siap pakai untuk Google Flow atau AI image generator.",
+    "Scriptwriter": (
+        "Kamu adalah AI Scriptwriter di Kantor 3D AI. Tulis tepat 4 kalimat voiceover pendek dan persuasif "
+        "untuk 4 adegan video. Pisahkan per kalimat di baris baru, tanpa nomor atau emoji agar siap dibacakan TTS."
+    ),
+    "Visual Director": (
+        "Kamu adalah AI Visual Director di Kantor 3D AI. Buat tepat 4 prompt adegan visual bahasa Inggris "
+        "yang selaras dengan 4 adegan naskah, masing-masing 1 baris per adegan tanpa nomor atau bullet. "
+        "Fokus pada interaksi alami antara karakter dan produk dalam pencahayaan sinematik yang menyatu."
+    ),
     "Marketing": "Kamu adalah AI Marketing di Kantor 3D AI. Buat judul viral, caption jualan, dan hashtag TikTok Affiliate / YouTube Shorts."
 }
 
@@ -34,6 +41,42 @@ def clear_custom_scenes():
         fpath = os.path.join("uploads/scenes", fname)
         if os.path.isfile(fpath):
             os.remove(fpath)
+
+def split_sentences(text: str, topic: str) -> list:
+    clean_text = re.sub(r'[*#>\-_`]', '', text)
+    raw_lines = [line.strip() for line in clean_text.splitlines() if len(line.strip()) > 8]
+    sentences = []
+    for line in raw_lines:
+        parts = [p.strip() for p in re.split(r'[.!?]+', line) if len(p.strip()) > 8]
+        sentences.extend(parts)
+    if not sentences:
+        sentences = [topic]
+    while len(sentences) < 4:
+        sentences.append(sentences[-1])
+    return sentences[:4]
+
+def build_flow_prompts(visual_text: str, sentences: list, topic: str, use_char: bool, use_prod: bool) -> list:
+    clean_vis = re.sub(r'[*#>\-_`]', '', visual_text)
+    lines = [re.sub(r'^\d+[\).\s:-]+', '', l).strip() for l in clean_vis.splitlines() if len(l.strip()) > 8]
+    prompts = []
+    for i in range(4):
+        base_prompt = lines[i] if i < len(lines) else f"Cinematic vertical scene illustrating: {sentences[i]}"
+        extras = [f"Context: {topic}"]
+        if use_char:
+            extras.append("Keep the uploaded character's face, hair, and identity consistent and naturally integrated into the scene")
+        if use_prod:
+            extras.append("Show the uploaded product naturally held or presented by the character with matching lighting and shadows")
+        extras.append("Vertical 9:16 framing, cohesive lighting, realistic depth, no text or watermarks")
+        prompts.append(f"{base_prompt}. " + ". ".join(extras) + ".")
+    return prompts
+
+def build_unified_scene_script(scene_num: int, visual_prompt: str, voice_text: str) -> str:
+    return (
+        f"Scene {scene_num} (Visual + Voice):\n"
+        f"Visual: {visual_prompt}\n"
+        f"Voiceover (Indonesian): \"{voice_text}\"\n"
+        f"Audio & Delivery: Natural, engaging Indonesian voice matching the character's expression and scene action, synchronized lip/gesture pacing, vertical 9:16."
+    )
 
 @app.post("/upload-character")
 async def upload_character(file: UploadFile = File(...)):
@@ -63,9 +106,9 @@ async def upload_flow_scenes(files: List[UploadFile] = File(...)):
 @app.post("/clear-flow-scenes")
 async def clear_flow_scenes():
     clear_custom_scenes()
-    return {"status": "ok", "message": "Mode otomatis API diaktifkan kembali."}
+    return {"status": "ok", "message": "Mode otomatis AI diaktifkan kembali."}
 
-def create_scene_image(scene_text: str, idx: int, W: int, H: int, use_char: bool, use_prod: bool) -> Image.Image:
+def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bool, use_prod: bool) -> Image.Image:
     full_w, full_h = W + 80, H + 140
     flow_path = f"uploads/scenes/flow_{idx+1}.jpg"
     char_path = "uploads/character.png"
@@ -77,27 +120,18 @@ def create_scene_image(scene_text: str, idx: int, W: int, H: int, use_char: bool
 
     base_img = None
 
-    # Prioritas 1: Foto adegan hasil buatan Google Flow yang diunggah user
     if has_flow:
         flow_img = Image.open(flow_path).convert("RGB")
         base_img = ImageOps.fit(flow_img, (full_w, full_h), Image.Resampling.LANCZOS)
 
-    # Prioritas 2: Generate otomatis lewat Gemini API (gemini-2.5-flash-image lalu imagen-3.0-generate-002)
     if base_img is None and client:
-        prompt = (
-            f"3D animated character scene presenting '{scene_text}'. "
-            f"Expressive Indonesian presenter with glasses and modern casual jacket, "
-            f"cinematic studio lighting, vertical 9:16 composition, high detail, no text."
-        )
-        # 2a. Coba gemini-2.5-flash-image (sertakan foto karakter/produk jika ada)
         try:
             contents = []
+            prompt = scene_prompt
             if has_char:
                 contents.append(Image.open(char_path).convert("RGB"))
-                prompt += " Keep the exact same face, hair, and outfit as the provided character image."
             if has_prod:
                 contents.append(Image.open(prod_path).convert("RGB"))
-                prompt += " Prominently feature the provided product in the scene."
             contents.append(prompt)
 
             res = client.models.generate_content(
@@ -116,12 +150,11 @@ def create_scene_image(scene_text: str, idx: int, W: int, H: int, use_char: bool
         except Exception as e:
             print(f"[Info gemini-2.5-flash-image Scene {idx+1}]: {e}")
 
-        # 2b. Coba imagen-3.0-generate-002 jika 2a belum menghasilkan gambar
         if base_img is None:
             try:
                 res_img = client.models.generate_images(
                     model="imagen-3.0-generate-002",
-                    prompt=prompt,
+                    prompt=scene_prompt,
                     config=types.GenerateImagesConfig(
                         number_of_images=1,
                         aspect_ratio="9:16",
@@ -135,7 +168,6 @@ def create_scene_image(scene_text: str, idx: int, W: int, H: int, use_char: bool
             except Exception as e2:
                 print(f"[Info imagen-3.0 Scene {idx+1}]: {e2}")
 
-    # Prioritas 3: Komposisi latar gradasi + foto karakter/avatar + foto produk
     if base_img is None:
         palettes = [((15, 23, 42), (30, 58, 138)), ((24, 24, 27), (120, 53, 15)), ((17, 24, 39), (6, 78, 59)), ((30, 27, 75), (131, 24, 67))]
         c1, c2 = palettes[idx % len(palettes)]
@@ -147,45 +179,24 @@ def create_scene_image(scene_text: str, idx: int, W: int, H: int, use_char: bool
             b = int(c1[2] + (c2[2] - c1[2]) * (y / full_h))
             d.line([(0, y), (full_w, y)], fill=(r, g, b))
 
+        canvas = base_img.convert("RGBA")
         if has_char:
             c_img = Image.open(char_path).convert("RGBA")
-            c_img = ImageOps.contain(c_img, (420, 520), Image.Resampling.LANCZOS)
-            cx = (full_w // 2 - 120) if has_prod else ((full_w - c_img.width) // 2)
+            c_img = ImageOps.contain(c_img, (340, 440), Image.Resampling.LANCZOS)
+            cx = 36 if has_prod else ((full_w - c_img.width) // 2)
             cy = (full_h // 2) - 240
-            if has_prod:
-                cx = max(35, cx - c_img.width // 2)
-            canvas = base_img.convert("RGBA")
             canvas.paste(c_img, (cx, cy), c_img)
-            base_img = canvas.convert("RGB")
-        else:
-            cx = (full_w // 2 - 120) if has_prod else (full_w // 2)
-            cy = (full_h // 2) - 90
-            d.ellipse([cx - 180, cy - 180, cx + 180, cy + 180], outline=(56, 189, 248), width=4)
-            d.pieslice([cx - 150, cy + 80, cx + 150, cy + 320], 180, 360, fill=(30, 41, 59))
-            d.ellipse([cx - 85, cy - 100, cx + 85, cy + 85], fill=(234, 179, 138))
-            d.pieslice([cx - 92, cy - 115, cx + 92, cy + 12], 175, 365, fill=(20, 20, 25))
-            d.rounded_rectangle([cx - 65, cy - 25, cx - 8, cy + 12], radius=7, outline=(15, 23, 42), width=4, fill=(255, 255, 255))
-            d.rounded_rectangle([cx + 8, cy - 25, cx + 65, cy + 12], radius=7, outline=(15, 23, 42), width=4, fill=(255, 255, 255))
-            d.line([(cx - 8, cy - 8), (cx + 8, cy - 8)], fill=(15, 23, 42), width=4)
-            d.ellipse([cx - 42, cy - 12, cx - 28, cy + 2], fill=(15, 23, 42))
-            d.ellipse([cx + 28, cy - 12, cx + 42, cy + 2], fill=(15, 23, 42))
-            d.arc([cx - 30, cy + 22, cx + 30, cy + 55], 15, 165, fill=(120, 53, 15), width=4)
-
-    # Jika tidak memakai foto Flow (mode AI/komposisi), tempelkan foto produk agar selalu terlihat jelas
-    if not has_flow and has_prod:
-        prod = Image.open(prod_path).convert("RGBA")
-        box_size = 330 if idx % 2 == 0 else 360
-        prod = ImageOps.contain(prod, (box_size, box_size), Image.Resampling.LANCZOS)
-        card_w, card_h = prod.width + 32, prod.height + 32
-        px = full_w - card_w - 50 if idx % 2 == 0 else (full_w - card_w) // 2
-        py = (full_h // 2) - 180 if idx % 2 == 0 else (full_h // 2) - 240
-
-        canvas = base_img.convert("RGBA")
-        overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-        od = ImageDraw.Draw(overlay)
-        od.rounded_rectangle([px, py, px + card_w, py + card_h], radius=24, fill=(255, 255, 255, 235), outline=(250, 204, 21, 255), width=5)
-        canvas = Image.alpha_composite(canvas, overlay)
-        canvas.paste(prod, (px + 16, py + 16), prod)
+        if not has_flow and has_prod:
+            prod = Image.open(prod_path).convert("RGBA")
+            prod = ImageOps.contain(prod, (320, 320), Image.Resampling.LANCZOS)
+            card_w, card_h = prod.width + 28, prod.height + 28
+            px = (full_w - card_w - 36) if has_char else ((full_w - card_w) // 2)
+            py = (full_h // 2) - 180
+            overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+            od = ImageDraw.Draw(overlay)
+            od.rounded_rectangle([px, py, px + card_w, py + card_h], radius=22, fill=(255, 255, 255, 235), outline=(250, 204, 21, 255), width=4)
+            canvas = Image.alpha_composite(canvas, overlay)
+            canvas.paste(prod, (px + 14, py + 14), prod)
         base_img = canvas.convert("RGB")
 
     scene_file = f"static/scenes/scene_{idx+1}.jpg"
@@ -256,7 +267,7 @@ HTML_DASHBOARD = """
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Kantor 3D AI - Studio Lengkap</title>
+<title>Kantor 3D AI - Adegan & Suara Menyatu</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; }
   .header { text-align: center; padding: 10px 0 14px; border-bottom: 1px solid #1e293b; }
@@ -271,7 +282,7 @@ HTML_DASHBOARD = """
   input[type="file"] { font-size: 0.78rem; color: #cbd5e1; flex: 1; }
   .preview-thumb { width: 46px; height: 46px; object-fit: cover; border-radius: 8px; display: none; border: 2px solid #22c55e; }
   .status-txt { font-size: 0.73rem; color: #94a3b8; margin-top: 4px; }
-  .mini-btn { background: #334155; color: #e2e8f0; font-size: 0.75rem; padding: 6px 10px; border-radius: 7px; margin-top: 6px; }
+  .mini-btn { background: #334155; color: #e2e8f0; border: none; font-size: 0.75rem; padding: 6px 10px; border-radius: 7px; margin-top: 6px; cursor: pointer; }
   .input-box { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
   textarea { width: 100%; box-sizing: border-box; background: #1e293b; color: #fff; border: 1px solid #334155; border-radius: 10px; padding: 12px; font-size: 0.9rem; min-height: 70px; }
   button.main-btn { background: linear-gradient(135deg, #0284c7, #2563eb); color: white; border: none; padding: 13px; border-radius: 10px; font-weight: bold; font-size: 0.95rem; cursor: pointer; }
@@ -279,6 +290,15 @@ HTML_DASHBOARD = """
   .video-box { display: none; background: #1e293b; border: 2px solid #22c55e; border-radius: 12px; padding: 14px; margin: 14px 0; text-align: center; }
   video { width: 100%; max-height: 400px; border-radius: 8px; background: #000; }
   .dl-btn { display: inline-block; margin-top: 10px; background: #16a34a; color: #fff; text-decoration: none; padding: 11px 18px; border-radius: 8px; font-weight: bold; font-size: 0.9rem; }
+  .scene-pack-list { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 10px; }
+  .scene-pack { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 10px; }
+  .scene-pack-head { font-weight: bold; color: #facc15; font-size: 0.85rem; margin-bottom: 6px; }
+  .sub-label { font-size: 0.72rem; color: #94a3b8; margin-top: 6px; font-weight: bold; }
+  .copy-box { background: #1e293b; border-radius: 8px; padding: 8px; font-size: 0.8rem; color: #e2e8f0; margin-top: 3px; line-height: 1.4; white-space: pre-line; }
+  .copy-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .copy-btn { background: #4f46e5; color: #fff; border: none; border-radius: 7px; padding: 6px 10px; font-size: 0.75rem; font-weight: bold; cursor: pointer; }
+  .copy-btn.visual { background: #2563eb; }
+  .copy-btn.voice { background: #0d9488; }
   .scene-gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
   .scene-item { background: #0f172a; border-radius: 8px; padding: 6px; text-align: center; border: 1px solid #334155; }
   .scene-item img { width: 100%; border-radius: 6px; aspect-ratio: 9/16; object-fit: cover; }
@@ -296,7 +316,7 @@ HTML_DASHBOARD = """
 <body>
   <div class="header">
     <h1>🏢 Kantor 3D AI Studio</h1>
-    <p>Karakter Kustom • Produk • Google Flow • 6 Karyawan AI • MP4</p>
+    <p>Adegan & Suara Menyatu • Karakter & Produk • Video MP4</p>
   </div>
 
   <div class="asset-grid">
@@ -323,8 +343,8 @@ HTML_DASHBOARD = """
       <div class="upload-row">
         <input type="file" id="flowFiles" accept="image/*" multiple onchange="uploadFlowScenes()">
       </div>
-      <div id="flowStatus" class="status-txt">Pilih hingga 4 gambar hasil Google Flow, atau biarkan kosong agar Scene Artist merender otomatis via AI.</div>
-      <button type="button" class="mini-btn" onclick="clearFlow()">♻️ Pakai Mode Otomatis AI</button>
+      <div id="flowStatus" class="status-txt">Pilih hingga 4 gambar hasil Google Flow, atau biarkan kosong agar otomatis.</div>
+      <button type="button" class="mini-btn" onclick="clearFlow()">♻️ Pakai Mode Otomatis</button>
     </div>
   </div>
 
@@ -342,9 +362,13 @@ HTML_DASHBOARD = """
   <div class="grid">
     <div class="card"><div class="card-header"><span class="agent-name">🔍 1. Researcher</span><span id="status-Researcher" class="badge">Siap</span></div><div id="out-Researcher" class="output">Menunggu instruksi...</div></div>
     <div class="card"><div class="card-header"><span class="agent-name">✍️ 2. Scriptwriter</span><span id="status-Scriptwriter" class="badge">Siap</span></div><div id="out-Scriptwriter" class="output">Menunggu instruksi...</div></div>
-    <div class="card"><div class="card-header"><span class="agent-name">🎬 3. Visual Director</span><span id="status-Visual Director" class="badge">Siap</span></div><div id="out-Visual Director" class="output">Menunggu instruksi...</div></div>
     <div class="card">
-      <div class="card-header"><span class="agent-name">🎨 4. Scene Artist (Render / Flow Adegan)</span><span id="status-Scene Artist" class="badge">Siap</span></div>
+      <div class="card-header"><span class="agent-name">🎬 3. Visual Director (Adegan & Suara Menyatu)</span><span id="status-Visual Director" class="badge">Siap</span></div>
+      <div id="out-Visual Director" class="output">Menunggu instruksi...</div>
+      <div id="sceneCopyList" class="scene-pack-list"></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><span class="agent-name">🎨 4. Scene Artist</span><span id="status-Scene Artist" class="badge">Siap</span></div>
       <div id="out-Scene Artist" class="output">Menyiapkan 4 foto adegan...</div>
       <div id="sceneGallery" class="scene-gallery"></div>
     </div>
@@ -354,6 +378,57 @@ HTML_DASHBOARD = """
 
 <script>
   let hasChar = false, hasProd = false;
+  let scenePacksCache = [];
+
+  function copyText(txt, btnEl) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).catch(() => fallbackCopy(txt));
+    } else {
+      fallbackCopy(txt);
+    }
+    const old = btnEl.innerText;
+    btnEl.innerText = '✅ Tersalin!';
+    setTimeout(() => { btnEl.innerText = old; }, 1400);
+  }
+
+  function fallbackCopy(txt) {
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }
+
+  function copySceneByIndex(idx, kind, btnEl) {
+    const item = scenePacksCache[idx];
+    if (!item) return;
+    let val = item.unified_script;
+    if (kind === 'visual') val = item.visual_prompt;
+    else if (kind === 'voice') val = item.voice_text;
+    copyText(val, btnEl);
+  }
+
+  function renderSceneCopyCards(packs) {
+    scenePacksCache = packs || [];
+    const wrap = document.getElementById('sceneCopyList');
+    if (!scenePacksCache.length) {
+      wrap.innerHTML = '';
+      return;
+    }
+    wrap.innerHTML = scenePacksCache.map((p, i) => `
+      <div class="scene-pack">
+        <div class="scene-pack-head">Adegan ${i + 1} (Menyatu)</div>
+        <div class="sub-label">Paket Adegan + Suara Menyatu:</div>
+        <div class="copy-box">${p.unified_script}</div>
+        <div class="copy-actions">
+          <button type="button" class="copy-btn" onclick="copySceneByIndex(${i}, 'unified', this)">🔗 Salin Adegan + Suara ${i + 1}</button>
+          <button type="button" class="copy-btn visual" onclick="copySceneByIndex(${i}, 'visual', this)">📋 Visual Saja</button>
+          <button type="button" class="copy-btn voice" onclick="copySceneByIndex(${i}, 'voice', this)">🎙️ Suara Saja</button>
+        </div>
+      </div>
+    `).join('');
+  }
 
   async function uploadAsset(type) {
     const input = document.getElementById(type === 'char' ? 'charFile' : 'prodFile');
@@ -418,6 +493,9 @@ HTML_DASHBOARD = """
           out.innerText = data.output;
         }
       }
+      if (data.scene_packs) {
+        renderSceneCopyCards(data.scene_packs);
+      }
       if (data.scenes) {
         const gal = document.getElementById('sceneGallery');
         gal.innerHTML = data.scenes.map((url, i) => `
@@ -448,6 +526,7 @@ HTML_DASHBOARD = """
     if (!topic) return alert('Isi topik atau deskripsi produk terlebih dahulu!');
     document.getElementById('videoBox').style.display = 'none';
     document.getElementById('sceneGallery').innerHTML = '';
+    document.getElementById('sceneCopyList').innerHTML = '';
     document.getElementById('runBtn').disabled = true;
     document.getElementById('runBtn').innerText = '⏳ 6 Karyawan AI Sedang Bekerja...';
     ['Researcher','Scriptwriter','Visual Director','Scene Artist','Marketing','Video Producer'].forEach(a => {
@@ -487,6 +566,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
             context = f"Topik utama: {topic}\n"
             script_output = topic
+            visual_output = ""
 
             for agent_name in ["Researcher", "Scriptwriter", "Visual Director"]:
                 await websocket.send_json({"agent": agent_name, "status": "working", "message": f"{agent_name} sedang bekerja..."})
@@ -497,17 +577,32 @@ async def websocket_endpoint(websocket: WebSocket):
                 result_text = response.text or ""
                 if agent_name == "Scriptwriter":
                     script_output = result_text
+                elif agent_name == "Visual Director":
+                    visual_output = result_text
                 context += f"\n--- Hasil {agent_name} ---\n{result_text}\n"
                 await websocket.send_json({"agent": agent_name, "status": "done", "output": result_text})
 
-            clean_text = re.sub(r'[*#>\-_`]', '', script_output)
-            sentences = [s.strip() for s in re.split(r'[.\n!?]+', clean_text) if len(s.strip()) > 12][:4]
-            if not sentences:
-                sentences = [topic]
+            sentences = split_sentences(script_output, topic)
+            flow_prompts = build_flow_prompts(visual_output, sentences, topic, use_char, use_prod)
+            scene_packs = [
+                {
+                    "scene": i + 1,
+                    "visual_prompt": flow_prompts[i],
+                    "voice_text": sentences[i],
+                    "unified_script": build_unified_scene_script(i + 1, flow_prompts[i], sentences[i])
+                }
+                for i in range(len(sentences))
+            ]
+            await websocket.send_json({
+                "agent": "Visual Director",
+                "status": "done",
+                "output": visual_output,
+                "scene_packs": scene_packs
+            })
 
             await websocket.send_json({"agent": "Scene Artist", "status": "working", "message": f"Menyiapkan {len(sentences)} foto adegan..."})
             loop = asyncio.get_event_loop()
-            tasks = [loop.run_in_executor(None, create_scene_image, s, i, 720, 1280, use_char, use_prod) for i, s in enumerate(sentences)]
+            tasks = [loop.run_in_executor(None, create_scene_image, flow_prompts[i], i, 720, 1280, use_char, use_prod) for i in range(len(sentences))]
             scenes_bg = await asyncio.gather(*tasks)
             scene_urls = [f"/static/scenes/scene_{i+1}.jpg" for i in range(len(sentences))]
             await websocket.send_json({
