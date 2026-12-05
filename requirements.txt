@@ -5,3 +5,4 @@ python-dotenv
 google-genai
 edge-tts
 pillow
+python-multipart
