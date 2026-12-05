@@ -1,5 +1,7 @@
 fastapi
 uvicorn
-google-genai
-python-dotenv
 websockets
+python-dotenv
+google-genai
+edge-tts
+pillow
