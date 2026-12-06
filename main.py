@@ -1020,7 +1020,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     await websocket.send_json({"agent": "Researcher", "status": "working", "message": f"Researcher meriset menu {m_cfg['label']}..."})
                     res = await asyncio.to_thread(
                         client.models.generate_content,
-                        model="gemini-2.5-flash",
+                        model="gemini-3.5-flash-lite",
                         contents=(
                             f"{m_cfg['researcher_role']}\n"
                             "Buat 4 pilihan ide siap pakai bernomor 1. sampai 4. (masing-masing 1-2 kalimat singkat tanpa tanda bintang markdown).\n\n"
@@ -1051,7 +1051,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     await websocket.send_json({"agent": agent_name, "status": "working", "message": f"{agent_name} sedang bekerja..."})
                     res = await asyncio.to_thread(
                         client.models.generate_content,
-                        model="gemini-2.5-flash",
+                        model="gemini-3.5-flash-lite",
                         contents=f"{role_map[agent_name]}\n\n{mode_note}\n\nKonteks:\n{context}"
                     )
                     result_text = res.text or ""
@@ -1091,7 +1091,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 await websocket.send_json({"agent": "Marketing", "status": "working", "message": "Menyusun judul, caption & hashtag..."})
                 res_mkt = await asyncio.to_thread(
                     client.models.generate_content,
-                    model="gemini-2.5-flash",
+                    model="gemini-3.5-flash-lite",
                     contents=f"{m_cfg['marketing_role']}\n\nKonteks:\n{context}"
                 )
                 await websocket.send_json({"agent": "Marketing", "status": "done", "output": res_mkt.text or ""})
