@@ -520,17 +520,23 @@ HTML_DASHBOARD = """
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Kantor 3D AI</title>
+<title>A&S Studio Creaktiv - Kantor 3D AI</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; min-height: 100vh; box-sizing: border-box; }
-  .home-center { min-height: calc(100vh - 32px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+  .home-center { min-height: calc(100vh - 32px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+  .brand-box { text-align: center; max-width: 360px; width: 100%; }
+  .brand-logo-wrap { background: radial-gradient(circle at center, #1e293b 0%, #090d16 100%); border: 1px solid #334155; border-radius: 18px; padding: 14px 16px; box-shadow: 0 10px 28px rgba(0,0,0,0.45); }
+  .brand-logo-wrap img, .brand-logo-wrap svg { width: 100%; max-width: 280px; height: auto; display: block; margin: 0 auto; border-radius: 10px; }
+  .logo-upload-mini { margin-top: 8px; font-size: 0.72rem; color: #94a3b8; }
+  .logo-upload-mini label { cursor: pointer; color: #38bdf8; text-decoration: underline; }
   .home-grid { width: 100%; max-width: 380px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-  .home-btn { background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 14px; padding: 20px 12px; font-weight: bold; font-size: 1rem; cursor: pointer; }
+  .home-btn { background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 14px; padding: 20px 12px; font-weight: bold; font-size: 1rem; cursor: pointer; transition: 0.15s; }
   .home-btn:hover { border-color: #38bdf8; background: #172554; }
   .workspace { display: none; max-width: 540px; margin: 0 auto; }
   .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0 12px; border-bottom: 1px solid #1e293b; }
   .back-btn { background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 10px; padding: 8px 14px; font-size: 1rem; font-weight: bold; cursor: pointer; }
   .active-title { font-size: 1.1rem; font-weight: bold; color: #38bdf8; margin: 0; }
+  .mini-brand { font-size: 0.75rem; font-weight: bold; color: #c084fc; }
   .mode-box { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 12px; margin: 10px 0; }
   .mode-label { font-size: 0.84rem; font-weight: bold; color: #facc15; margin-bottom: 6px; display: block; }
   select.mode-select { width: 100%; background: #0f172a; color: #fff; border: 1px solid #475569; border-radius: 9px; padding: 10px; font-size: 0.86rem; margin-bottom: 8px; }
@@ -560,6 +566,13 @@ HTML_DASHBOARD = """
   .video-box { display: none; background: #1e293b; border: 2px solid #22c55e; border-radius: 12px; padding: 14px; margin: 14px 0; text-align: center; }
   video { width: 100%; max-height: 400px; border-radius: 8px; background: #000; }
   .dl-btn { display: inline-block; margin-top: 10px; background: #16a34a; color: #fff; text-decoration: none; padding: 11px 18px; border-radius: 8px; font-weight: bold; font-size: 0.9rem; }
+  .research-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .res-item { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 10px; cursor: pointer; transition: 0.15s; }
+  .res-item:hover, .res-item.selected { border-color: #38bdf8; background: #172554; }
+  .res-item-text { font-size: 0.83rem; color: #f1f5f9; line-height: 1.4; white-space: pre-wrap; }
+  .res-item-actions { display: flex; gap: 6px; margin-top: 7px; flex-wrap: wrap; }
+  .res-btn { background: #0284c7; color: #fff; border: none; border-radius: 6px; padding: 5px 9px; font-size: 0.73rem; font-weight: bold; cursor: pointer; }
+  .res-btn.copy { background: #475569; }
   .scene-pack-list { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 10px; }
   .scene-pack { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 10px; }
   .scene-pack-head { font-weight: bold; color: #facc15; font-size: 0.85rem; margin-bottom: 6px; }
@@ -584,6 +597,52 @@ HTML_DASHBOARD = """
 </head>
 <body>
   <div id="homeScreen" class="home-center">
+    <div class="brand-box">
+      <div class="brand-logo-wrap" id="brandLogoContainer">
+        <svg viewBox="0 0 420 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A&amp;S STUDIO CREAKTIV">
+          <defs>
+            <linearGradient id="neonAS" x1="0%" y1="0%" x2="100%" y2="20%">
+              <stop offset="0%" stop-color="#22d3ee"/>
+              <stop offset="48%" stop-color="#818cf8"/>
+              <stop offset="100%" stop-color="#f43f5e"/>
+            </linearGradient>
+            <linearGradient id="studioTxt" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#bae6fd"/>
+              <stop offset="50%" stop-color="#ffffff"/>
+              <stop offset="100%" stop-color="#fbcfe8"/>
+            </linearGradient>
+            <filter id="glowNeon" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="4.5" result="blur"/>
+              <feMerge>
+                <feMergeNode in="blur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+          </defs>
+          <g stroke="url(#neonAS)" stroke-width="2" fill="none" opacity="0.85">
+            <path d="M126 52 H96 L88 44"/><circle cx="85" cy="42" r="3" fill="#22d3ee"/>
+            <path d="M120 68 H86"/><circle cx="83" cy="68" r="3" fill="#38bdf8"/>
+            <path d="M112 84 H92 L84 92"/><circle cx="81" cy="94" r="3" fill="#a855f7"/>
+            <path d="M188 54 V24 L182 18"/><circle cx="180" cy="16" r="3" fill="#22d3ee"/>
+            <path d="M202 60 V22"/><circle cx="202" cy="19" r="3" fill="#818cf8"/>
+            <path d="M216 54 V28 L222 22"/><circle cx="224" cy="20" r="3" fill="#e879f9"/>
+            <path d="M286 78 H318 L326 70"/><circle cx="329" cy="68" r="3" fill="#ec4899"/>
+            <path d="M282 94 H324"/><circle cx="327" cy="94" r="3" fill="#f43f5e"/>
+          </g>
+          <g filter="url(#glowNeon)">
+            <text x="210" y="132" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="112" letter-spacing="-4" fill="none" stroke="url(#neonAS)" stroke-width="5.5">A&amp;S</text>
+            <text x="210" y="132" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="112" letter-spacing="-4" fill="#1e1b4b" fill-opacity="0.35">A&amp;S</text>
+          </g>
+          <text x="210" y="178" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="700" font-size="34" letter-spacing="7" fill="url(#studioTxt)">STUDIO</text>
+          <text x="210" y="208" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="600" font-size="21" letter-spacing="5" fill="#cbd5e1">CREAKTIV</text>
+        </svg>
+      </div>
+      <div class="logo-upload-mini">
+        <input type="file" id="brandLogoFile" accept="image/*" style="display:none;" onchange="uploadBrandLogo()">
+        <label for="brandLogoFile">Ganti gambar logo dari HP</label>
+      </div>
+    </div>
+
     <div class="home-grid">
       <button type="button" class="home-btn" onclick="openMenu('affiliate')">🛍️ Affiliate</button>
       <button type="button" class="home-btn" onclick="openMenu('konten')">🎬 Konten</button>
@@ -591,12 +650,11 @@ HTML_DASHBOARD = """
       <button type="button" class="home-btn" onclick="openMenu('cerita')">📖 Cerita</button>
     </div>
   </div>
-
   <div id="workspaceScreen" class="workspace">
     <div class="top-bar">
       <button type="button" class="back-btn" onclick="goBackHome()">⬅️</button>
       <h2 id="activeMenuTitle" class="active-title">Menu</h2>
-      <span></span>
+      <span class="mini-brand">A&amp;S STUDIO</span>
     </div>
 
     <div class="mode-box">
@@ -669,7 +727,11 @@ HTML_DASHBOARD = """
     </div>
 
     <div class="grid">
-      <div class="card"><div class="card-header"><span class="agent-name">🔍 1. Researcher</span><span id="status-Researcher" class="badge">Siap</span></div><div id="out-Researcher" class="output">Siap meriset sesuai menu terpilih...</div></div>
+      <div class="card">
+        <div class="card-header"><span class="agent-name">🔍 1. Researcher</span><span id="status-Researcher" class="badge">Siap</span></div>
+        <div id="out-Researcher" class="output">Siap meriset sesuai menu terpilih...</div>
+        <div id="researchChoices" class="research-choices"></div>
+      </div>
       <div class="card"><div class="card-header"><span class="agent-name">✍️ 2. Scriptwriter</span><span id="status-Scriptwriter" class="badge">Siap</span></div><div id="out-Scriptwriter" class="output">Menunggu...</div></div>
       <div class="card"><div class="card-header"><span class="agent-name">🎬 3. Visual Director</span><span id="status-Visual Director" class="badge">Siap</span></div><div id="out-Visual Director" class="output">Menunggu...</div><div id="sceneCopyList" class="scene-pack-list"></div></div>
       <div class="card"><div class="card-header"><span class="agent-name">🎨 4. Scene Artist</span><span id="status-Scene Artist" class="badge">Siap</span></div><div id="out-Scene Artist" class="output">Menunggu...</div><div id="sceneGallery" class="scene-gallery"></div></div>
@@ -678,13 +740,31 @@ HTML_DASHBOARD = """
     </div>
   </div>
 <script>
-  let currentMenu = 'affiliate', hasChar = false, charSlotCount = 1, hasProd = false, hasBg = false, scenePacksCache = [];
+  let currentMenu = 'affiliate', hasChar = false, charSlotCount = 1, hasProd = false, hasBg = false, scenePacksCache = [], researchItemsCache = [], researchRawText = '';
   const menuMeta = {
     affiliate: { title: '🛍️ Affiliate', hint: 'Latar belakang dikunci • Foto produk aktif • Gaya dialog tersedia • Keranjang kuning aktif.' },
     konten: { title: '🎬 Konten', hint: 'Latar mengikuti alur/naskah (termasuk joged/nyanyi & tiru gerak) • Foto produk disembunyikan • Tombol + karakter aktif.' },
     edukasi: { title: '🎓 Edukasi', hint: 'Fokus pengetahuan & penjelasan praktis • Latar mengikuti naskah • Foto produk disembunyikan • Tombol + karakter aktif.' },
     cerita: { title: '📖 Cerita', hint: 'Alur kisah & resolusi • Latar mengikuti alur cerita • Foto produk disembunyikan • Tombol + karakter aktif.' }
   };
+  async function checkSavedBrandLogo() {
+    try {
+      const r = await fetch('/static/brand_logo.png?t=' + Date.now(), { method: 'HEAD' });
+      if (r.ok) {
+        document.getElementById('brandLogoContainer').innerHTML = `<img src="/static/brand_logo.png?t=${Date.now()}" alt="A&S Studio Creaktiv">`;
+      }
+    } catch (e) {}
+  }
+  checkSavedBrandLogo();
+  async function uploadBrandLogo() {
+    const input = document.getElementById('brandLogoFile');
+    if (!input.files.length) return;
+    const fd = new FormData(); fd.append('file', input.files[0]);
+    const res = await fetch('/upload-brand-logo', { method: 'POST', body: fd });
+    if (res.ok) {
+      document.getElementById('brandLogoContainer').innerHTML = `<img src="/static/brand_logo.png?t=${Date.now()}" alt="A&S Studio Creaktiv">`;
+    }
+  }
   function syncMenuUI() {
     const isAff = currentMenu === 'affiliate';
     document.getElementById('activeMenuTitle').innerText = menuMeta[currentMenu].title;
@@ -704,9 +784,7 @@ HTML_DASHBOARD = """
     document.getElementById('workspaceScreen').style.display = 'none';
     document.getElementById('homeScreen').style.display = 'flex';
   }
-  function updateModeHint() {
-    document.getElementById('modeHint').innerText = menuMeta[currentMenu].hint;
-  }
+  function updateModeHint() { document.getElementById('modeHint').innerText = menuMeta[currentMenu].hint; }
   function getCheckedAges() {
     const arr = [];
     if (document.getElementById('ageAnak').checked) arr.push('anak');
@@ -719,36 +797,74 @@ HTML_DASHBOARD = """
     const n = charSlotCount;
     const div = document.createElement('div');
     div.className = 'char-slot';
-    div.innerHTML = `
-      <div class="slot-head">Karakter ${n}</div>
-      <div class="upload-row"><input type="file" id="charFile_${n}" accept="image/*" onchange="uploadCharSlot(${n})"><img id="charThumb_${n}" class="preview-thumb"></div>
-      <div id="charStatus_${n}" class="status-txt">Opsional.</div>
-    `;
+    div.innerHTML = `<div class="slot-head">Karakter ${n}</div><div class="upload-row"><input type="file" id="charFile_${n}" accept="image/*" onchange="uploadCharSlot(${n})"><img id="charThumb_${n}" class="preview-thumb"></div><div id="charStatus_${n}" class="status-txt">Opsional.</div>`;
     document.getElementById('charSlots').appendChild(div);
   }
   async function uploadCharSlot(slot) {
-    const input = document.getElementById('charFile_' + slot);
-    if (!input.files.length) return;
-    const file = input.files[0], fd = new FormData();
-    fd.append('file', file);
-    const statusEl = document.getElementById('charStatus_' + slot);
-    statusEl.innerText = '⏳ Mengunggah karakter ' + slot + '...';
+    const input = document.getElementById('charFile_' + slot); if (!input.files.length) return;
+    const file = input.files[0], fd = new FormData(); fd.append('file', file);
+    const statusEl = document.getElementById('charStatus_' + slot); statusEl.innerText = '⏳ Mengunggah karakter ' + slot + '...';
     const res = await fetch('/upload-character?slot=' + slot, { method: 'POST', body: fd });
     if (res.ok) {
       hasChar = true;
-      const thumb = document.getElementById('charThumb_' + slot);
-      thumb.src = URL.createObjectURL(file); thumb.style.display = 'block';
+      const thumb = document.getElementById('charThumb_' + slot); thumb.src = URL.createObjectURL(file); thumb.style.display = 'block';
       statusEl.innerText = '✅ Karakter ' + slot + ' aktif!'; statusEl.style.color = '#4ade80';
     }
   }
   function copyText(txt, btnEl) {
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(() => fallbackCopy(txt));
     else fallbackCopy(txt);
-    const old = btnEl.innerText; btnEl.innerText = '✅ Tersalin!';
-    setTimeout(() => { btnEl.innerText = old; }, 1400);
+    if (btnEl) { const old = btnEl.innerText; btnEl.innerText = '✅ Tersalin!'; setTimeout(() => { btnEl.innerText = old; }, 1400); }
   }
   function fallbackCopy(txt) {
     const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+  }
+  function parseResearchOptions(rawText) {
+    researchRawText = rawText || '';
+    const lines = researchRawText.split(/\\n+/).map(l => l.trim()).filter(l => l.length > 4);
+    const grouped = [];
+    let current = '';
+    for (const line of lines) {
+      if (/^(\\d+[\\).:-]|[•\\-*]|Opsi|Pilihan|Ide|Hook)/i.test(line) && current) {
+        grouped.push(current.trim());
+        current = line;
+      } else {
+        current = current ? (current + '\\n' + line) : line;
+      }
+    }
+    if (current) grouped.push(current.trim());
+    researchItemsCache = grouped.length ? grouped : (researchRawText ? [researchRawText] : []);
+  }
+  function selectResearchItem(idx, el) {
+    const txt = researchItemsCache[idx];
+    if (!txt) return;
+    const cleanTopic = txt.replace(/^(\\d+[\\).:-]|[•\\-*])\\s*/, '').trim();
+    const box = document.getElementById('topic');
+    box.value = cleanTopic;
+    document.querySelectorAll('.res-item').forEach(node => node.classList.remove('selected'));
+    if (el) el.classList.add('selected');
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  function copyResearchItem(idx, btnEl, ev) {
+    if (ev) ev.stopPropagation();
+    const txt = researchItemsCache[idx];
+    if (txt) copyText(txt, btnEl);
+  }
+  function renderResearchChoices(rawText) {
+    parseResearchOptions(rawText);
+    const wrap = document.getElementById('researchChoices');
+    if (!researchItemsCache.length) { wrap.innerHTML = ''; return; }
+    let html = `<div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;"><span style="font-size:0.75rem; color:#94a3b8;">Klik salah satu pilihan untuk dipakai ke Topik:</span><button type="button" class="res-btn copy" onclick="copyText(researchRawText, this)">📋 Salin Semua</button></div>`;
+    html += researchItemsCache.map((item, i) => `
+      <div class="res-item" onclick="selectResearchItem(${i}, this)">
+        <div class="res-item-text">${item}</div>
+        <div class="res-item-actions">
+          <button type="button" class="res-btn" onclick="event.stopPropagation(); selectResearchItem(${i}, this.closest('.res-item'))">✅ Pakai ke Topik</button>
+          <button type="button" class="res-btn copy" onclick="copyResearchItem(${i}, this, event)">📋 Salin</button>
+        </div>
+      </div>
+    `).join('');
+    wrap.innerHTML = html;
   }
   function copySceneByIndex(idx, kind, btnEl) {
     const item = scenePacksCache[idx]; if (!item) return;
@@ -797,6 +913,11 @@ HTML_DASHBOARD = """
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   let ws;
   function setButtonsDisabled(flag) { document.getElementById('runBtn').disabled = flag; document.getElementById('resBtn').disabled = flag; }
+  function resetIdleButtons() {
+    setButtonsDisabled(false);
+    document.getElementById('resBtn').innerText = '🔍 Riset Ide & Tren Dulu';
+    document.getElementById('runBtn').innerText = '🚀 Jalankan 6 Karyawan AI & Render Video';
+  }
   function connect() {
     ws = new WebSocket(`${proto}//${location.host}/ws`);
     ws.onmessage = (e) => {
@@ -804,35 +925,50 @@ HTML_DASHBOARD = """
       if (data.agent) {
         const badge = document.getElementById('status-' + data.agent), out = document.getElementById('out-' + data.agent);
         if (data.status === 'working') { badge.className = 'badge working'; badge.innerText = 'Bekerja...'; out.innerText = data.message; }
-        else if (data.status === 'done') { badge.className = 'badge done'; badge.innerText = 'Selesai'; out.innerText = data.output; }
+        else if (data.status === 'done') {
+          badge.className = 'badge done'; badge.innerText = 'Selesai';
+          if (data.agent === 'Researcher') {
+            out.style.display = 'none';
+            renderResearchChoices(data.output || '');
+          } else {
+            out.innerText = data.output;
+          }
+        }
       }
       if (data.scene_packs) renderSceneCopyCards(data.scene_packs);
       if (data.scenes) document.getElementById('sceneGallery').innerHTML = data.scenes.map((url, i) => `<div class="scene-item"><img src="${url}?t=${Date.now()}"><a href="${url}" download="adegan_${i+1}.jpg">⬇️ Adegan ${i+1}</a></div>`).join('');
       if (data.video_ready) { document.getElementById('videoBox').style.display = 'block'; document.getElementById('player').src = '/download-video?t=' + Date.now(); }
       if (data.status === 'research_done' || data.status === 'completed' || data.error) {
-        setButtonsDisabled(false);
-        document.getElementById('resBtn').innerText = '🔍 Riset Ide & Tren Dulu';
-        document.getElementById('runBtn').innerText = '🚀 Jalankan 6 Karyawan AI & Render Video';
-        if (data.error) alert(data.error);
+        resetIdleButtons();
+        if (data.error) {
+          document.getElementById('status-Researcher').className = 'badge';
+          document.getElementById('status-Researcher').innerText = 'Error';
+          alert(data.error);
+        }
       }
     };
-    ws.onclose = () => setTimeout(connect, 2000);
+    ws.onclose = () => { resetIdleButtons(); setTimeout(connect, 2000); };
   }
   connect();
   function startResearchOnly() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return alert('Koneksi sedang menyambung ulang, coba klik lagi 2 detik lagi.');
     const topic = document.getElementById('topic').value.trim() || ('Ide terbaik untuk menu ' + currentMenu);
     setButtonsDisabled(true); document.getElementById('resBtn').innerText = '⏳ Meriset...';
+    document.getElementById('researchChoices').innerHTML = '';
+    const outRes = document.getElementById('out-Researcher');
+    outRes.style.display = 'block'; outRes.innerText = 'Sedang mencari opsi terbaik...';
     document.getElementById('status-Researcher').className = 'badge working'; document.getElementById('status-Researcher').innerText = 'Meriset...';
     ws.send(JSON.stringify({ action: 'research_only', menu: currentMenu, topic }));
   }
   function startAgents() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return alert('Koneksi sedang menyambung ulang, coba klik lagi 2 detik lagi.');
     const topic = document.getElementById('topic').value.trim(), mode = document.getElementById('reviewMode').value, aff_dialog_pair = document.getElementById('affDialogPair').value, age_checks = getCheckedAges();
     if (!topic) return alert('Isi topik atau arahan terlebih dahulu!');
-    document.getElementById('videoBox').style.display = 'none'; document.getElementById('sceneGallery').innerHTML = ''; document.getElementById('sceneCopyList').innerHTML = '';
+    document.getElementById('videoBox').style.display = 'none'; document.getElementById('sceneGallery').innerHTML = ''; document.getElementById('sceneCopyList').innerHTML = ''; document.getElementById('researchChoices').innerHTML = '';
     setButtonsDisabled(true); document.getElementById('runBtn').innerText = '⏳ 6 Karyawan AI Bekerja...';
     ['Researcher','Scriptwriter','Visual Director','Scene Artist','Marketing','Video Producer'].forEach(a => {
       document.getElementById('status-' + a).className = 'badge'; document.getElementById('status-' + a).innerText = 'Antre';
-      document.getElementById('out-' + a).innerText = 'Menunggu...';
+      const el = document.getElementById('out-' + a); el.style.display = 'block'; el.innerText = 'Menunggu...';
     });
     const activeProd = (currentMenu === 'affiliate') ? hasProd : false;
     ws.send(JSON.stringify({ action: 'full_run', menu: currentMenu, topic, mode, age_checks, aff_dialog_pair, use_char: hasChar, char_count: charSlotCount, use_prod: activeProd, use_bg: hasBg }));
@@ -841,6 +977,11 @@ HTML_DASHBOARD = """
 </body>
 </html>
 """
+
+@app.post("/upload-brand-logo")
+async def upload_brand_logo(file: UploadFile = File(...)):
+    Image.open(io.BytesIO(await file.read())).convert("RGBA").save("static/brand_logo.png", "PNG")
+    return {"status": "ok", "message": "Logo A&S Studio Creaktiv tersimpan!"}
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
@@ -875,69 +1016,91 @@ async def websocket_endpoint(websocket: WebSocket):
                 continue
 
             if action == "research_only":
-                await websocket.send_json({"agent": "Researcher", "status": "working", "message": f"Researcher meriset menu {m_cfg['label']}..."})
-                res = client.models.generate_content(model="gemini-3.5-flash-lite", contents=f"{m_cfg['researcher_role']}\n\nTopik/Permintaan: {topic}")
-                await websocket.send_json({"agent": "Researcher", "status": "done", "output": res.text or ""})
-                await websocket.send_json({"status": "research_done"})
+                try:
+                    await websocket.send_json({"agent": "Researcher", "status": "working", "message": f"Researcher meriset menu {m_cfg['label']}..."})
+                    res = await asyncio.to_thread(
+                        client.models.generate_content,
+                        model="gemini-2.5-flash",
+                        contents=(
+                            f"{m_cfg['researcher_role']}\n"
+                            "Buat 4 pilihan ide siap pakai bernomor 1. sampai 4. (masing-masing 1-2 kalimat singkat tanpa tanda bintang markdown).\n\n"
+                            f"Topik/Permintaan: {topic}"
+                        )
+                    )
+                    await websocket.send_json({"agent": "Researcher", "status": "done", "output": res.text or ""})
+                    await websocket.send_json({"status": "research_done"})
+                except Exception as e:
+                    await websocket.send_json({"error": f"Riset gagal: {e}"})
                 continue
 
-            line_target = "6 baris dialog" if mode == "dialogue_multi" else "4 baris"
-            bg_policy = "Kunci latar belakang konsisten di semua adegan." if menu_key == "affiliate" else "Latar mengikuti naskah/alur cerita dengan Action Bridge, Visual Anchor, dan Match Cut."
-            voice_note = f"Profil suara aktif: {', '.join([p['label'] for p in profiles])}."
-            char_note = f"Jumlah karakter aktif: {char_count} tokoh." if (menu_key != "affiliate" and char_count > 1) else ""
-            mode_note = f"Gaya: {mode} ({line_target}). {bg_policy} {voice_note} {char_note}".strip()
-            context = f"Menu: {m_cfg['label']}\nTopik: {topic}\n{mode_note}\n"
-            script_output, visual_output = topic, ""
+            try:
+                line_target = "6 baris dialog" if mode == "dialogue_multi" else "4 baris"
+                bg_policy = "Kunci latar belakang konsisten di semua adegan." if menu_key == "affiliate" else "Latar mengikuti naskah/alur cerita dengan Action Bridge, Visual Anchor, dan Match Cut."
+                voice_note = f"Profil suara aktif: {', '.join([p['label'] for p in profiles])}."
+                char_note = f"Jumlah karakter aktif: {char_count} tokoh." if (menu_key != "affiliate" and char_count > 1) else ""
+                mode_note = f"Gaya: {mode} ({line_target}). {bg_policy} {voice_note} {char_note}".strip()
+                context = f"Menu: {m_cfg['label']}\nTopik: {topic}\n{mode_note}\n"
+                script_output, visual_output = topic, ""
 
-            role_map = {
-                "Researcher": m_cfg["researcher_role"],
-                "Scriptwriter": m_cfg["script_role"],
-                "Visual Director": VISUAL_ROLE
-            }
-            for agent_name in ["Researcher", "Scriptwriter", "Visual Director"]:
-                await websocket.send_json({"agent": agent_name, "status": "working", "message": f"{agent_name} sedang bekerja..."})
-                res = client.models.generate_content(model="gemini-3.5-flash-lite", contents=f"{role_map[agent_name]}\n\n{mode_note}\n\nKonteks:\n{context}")
-                result_text = res.text or ""
-                if agent_name == "Scriptwriter": script_output = result_text
-                elif agent_name == "Visual Director": visual_output = result_text
-                context += f"\n--- Hasil {agent_name} ---\n{result_text}\n"
-                await websocket.send_json({"agent": agent_name, "status": "done", "output": result_text})
-
-            sentences = split_sentences(script_output, topic, mode, menu_key, profiles)
-            flow_prompts = build_flow_prompts(visual_output, sentences, topic, use_char, char_count, use_prod, use_bg, mode, menu_key, profiles)
-            scene_packs = [
-                {
-                    "scene": i + 1,
-                    "visual_prompt": flow_prompts[i],
-                    "voice_text": sentences[i],
-                    "subtitle_chunks": "\n".join(chunk_subtitle_phrases(sentences[i], i, menu_key)),
-                    "unified_script": build_unified_scene_script(
-                        i + 1,
-                        len(sentences),
-                        flow_prompts[i],
-                        sentences[i],
-                        build_scene_background_rule(visual_output, topic, use_bg, mode, menu_key, i),
-                        mode,
-                        menu_key,
-                        profiles
-                    )
+                role_map = {
+                    "Researcher": m_cfg["researcher_role"],
+                    "Scriptwriter": m_cfg["script_role"],
+                    "Visual Director": VISUAL_ROLE
                 }
-                for i in range(len(sentences))
-            ]
-            await websocket.send_json({"agent": "Visual Director", "status": "done", "output": visual_output, "scene_packs": scene_packs})
+                for agent_name in ["Researcher", "Scriptwriter", "Visual Director"]:
+                    await websocket.send_json({"agent": agent_name, "status": "working", "message": f"{agent_name} sedang bekerja..."})
+                    res = await asyncio.to_thread(
+                        client.models.generate_content,
+                        model="gemini-2.5-flash",
+                        contents=f"{role_map[agent_name]}\n\n{mode_note}\n\nKonteks:\n{context}"
+                    )
+                    result_text = res.text or ""
+                    if agent_name == "Scriptwriter": script_output = result_text
+                    elif agent_name == "Visual Director": visual_output = result_text
+                    context += f"\n--- Hasil {agent_name} ---\n{result_text}\n"
+                    await websocket.send_json({"agent": agent_name, "status": "done", "output": result_text})
 
-            await websocket.send_json({"agent": "Scene Artist", "status": "working", "message": f"Menyiapkan {len(sentences)} foto adegan..."})
-            loop = asyncio.get_event_loop()
-            scenes_bg = await asyncio.gather(*[loop.run_in_executor(None, create_scene_image, flow_prompts[i], i, 720, 1280, use_char, char_count, use_prod, use_bg, mode, menu_key) for i in range(len(sentences))])
-            await websocket.send_json({"agent": "Scene Artist", "status": "done", "output": f"{len(sentences)} foto adegan siap!", "scenes": [f"/static/scenes/scene_{i+1}.jpg" for i in range(len(sentences))]})
+                sentences = split_sentences(script_output, topic, mode, menu_key, profiles)
+                flow_prompts = build_flow_prompts(visual_output, sentences, topic, use_char, char_count, use_prod, use_bg, mode, menu_key, profiles)
+                scene_packs = [
+                    {
+                        "scene": i + 1,
+                        "visual_prompt": flow_prompts[i],
+                        "voice_text": sentences[i],
+                        "subtitle_chunks": "\n".join(chunk_subtitle_phrases(sentences[i], i, menu_key)),
+                        "unified_script": build_unified_scene_script(
+                            i + 1,
+                            len(sentences),
+                            flow_prompts[i],
+                            sentences[i],
+                            build_scene_background_rule(visual_output, topic, use_bg, mode, menu_key, i),
+                            mode,
+                            menu_key,
+                            profiles
+                        )
+                    }
+                    for i in range(len(sentences))
+                ]
+                await websocket.send_json({"agent": "Visual Director", "status": "done", "output": visual_output, "scene_packs": scene_packs})
 
-            await websocket.send_json({"agent": "Marketing", "status": "working", "message": "Menyusun judul, caption & hashtag..."})
-            res_mkt = client.models.generate_content(model="gemini-3.5-flash-lite", contents=f"{m_cfg['marketing_role']}\n\nKonteks:\n{context}")
-            await websocket.send_json({"agent": "Marketing", "status": "done", "output": res_mkt.text or ""})
+                await websocket.send_json({"agent": "Scene Artist", "status": "working", "message": f"Menyiapkan {len(sentences)} foto adegan..."})
+                loop = asyncio.get_event_loop()
+                scenes_bg = await asyncio.gather(*[loop.run_in_executor(None, create_scene_image, flow_prompts[i], i, 720, 1280, use_char, char_count, use_prod, use_bg, mode, menu_key) for i in range(len(sentences))])
+                await websocket.send_json({"agent": "Scene Artist", "status": "done", "output": f"{len(sentences)} foto adegan siap!", "scenes": [f"/static/scenes/scene_{i+1}.jpg" for i in range(len(sentences))]})
 
-            await websocket.send_json({"agent": "Video Producer", "status": "working", "message": f"Merender video ({m_cfg['label']} • {mode})..."})
-            await render_video_from_scenes(sentences, scenes_bg, mode, menu_key, profiles, "output_kantor_ai.mp4")
-            await websocket.send_json({"agent": "Video Producer", "status": "done", "output": "Video MP4 selesai dirender!"})
-            await websocket.send_json({"status": "completed", "video_ready": True})
+                await websocket.send_json({"agent": "Marketing", "status": "working", "message": "Menyusun judul, caption & hashtag..."})
+                res_mkt = await asyncio.to_thread(
+                    client.models.generate_content,
+                    model="gemini-2.5-flash",
+                    contents=f"{m_cfg['marketing_role']}\n\nKonteks:\n{context}"
+                )
+                await websocket.send_json({"agent": "Marketing", "status": "done", "output": res_mkt.text or ""})
+
+                await websocket.send_json({"agent": "Video Producer", "status": "working", "message": f"Merender video ({m_cfg['label']} • {mode})..."})
+                await render_video_from_scenes(sentences, scenes_bg, mode, menu_key, profiles, "output_kantor_ai.mp4")
+                await websocket.send_json({"agent": "Video Producer", "status": "done", "output": "Video MP4 selesai dirender!"})
+                await websocket.send_json({"status": "completed", "video_ready": True})
+            except Exception as e:
+                await websocket.send_json({"error": f"Terjadi kendala: {e}"})
     except WebSocketDisconnect:
         pass
