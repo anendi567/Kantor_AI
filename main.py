@@ -304,6 +304,25 @@ def build_continuous_frame(base_img: Image.Image, prog: float, idx: int, W: int,
     top = max(0, ((H + 140) - crop_h) // 2 - 14)
     return base_img.crop((left, top, left + crop_w, top + crop_h)).resize((W, H), Image.Resampling.BICUBIC)
 
+def draw_tiktok_yellow_bag(frame: Image.Image, font_cta, label_text: str = "Cek Keranjang Kuning") -> Image.Image:
+    overlay = Image.new("RGBA", frame.size, (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    # Kapsul gelap semi-transparan ringkas di kiri bawah (gaya TikTok Shop)
+    bx, by = 36, frame.height - 442
+    bw, bh = 315, 46
+    od.rounded_rectangle([bx, by, bx + bw, by + bh], radius=12, fill=(30, 30, 34, 185))
+    # Kotak ikon oranye-kuning bersudut membulat
+    ix, iy, isz = bx + 7, by + 6, 34
+    od.rounded_rectangle([ix, iy, ix + isz, iy + isz], radius=8, fill=(245, 166, 35, 255))
+    # Pegangan tas putih (arc) & badan tas belanja putih
+    od.arc([ix + 11, iy + 5, ix + 23, iy + 16], start=180, end=360, fill=(255, 255, 255, 255), width=2)
+    od.rounded_rectangle([ix + 7, iy + 12, ix + 27, iy + 29], radius=4, fill=(255, 255, 255, 255))
+    # Dua titik khas tas TikTok Shop
+    od.ellipse([ix + 11, iy + 16, ix + 14, iy + 19], fill=(245, 166, 35, 255))
+    od.ellipse([ix + 20, iy + 16, ix + 23, iy + 19], fill=(245, 166, 35, 255))
+    od.text((ix + isz + 10, by + bh // 2), label_text, fill=(255, 255, 255, 255), font=font_cta, anchor="lm")
+    return Image.alpha_composite(frame.convert("RGBA"), overlay).convert("RGB")
+
 def get_audio_duration(path: str) -> float:
     res = subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -361,7 +380,7 @@ async def render_video_from_scenes(sentences: list, scenes_bg: list, out_file: s
     total_frames = int(total_dur * fps)
     font = ImageFont.truetype("Roboto-Bold.ttf", 35) if os.path.exists("Roboto-Bold.ttf") else ImageFont.load_default()
     font_tag = ImageFont.truetype("Roboto-Bold.ttf", 23) if os.path.exists("Roboto-Bold.ttf") else ImageFont.load_default()
-    font_cta = ImageFont.truetype("Roboto-Bold.ttf", 26) if os.path.exists("Roboto-Bold.ttf") else ImageFont.load_default()
+    font_cta = ImageFont.truetype("Roboto-Bold.ttf", 21) if os.path.exists("Roboto-Bold.ttf") else ImageFont.load_default()
 
     cmd = [
         "ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo",
@@ -407,10 +426,10 @@ async def render_video_from_scenes(sentences: list, scenes_bg: list, out_file: s
         draw.rounded_rectangle([36, 52, 330, 98], radius=20, fill=(250, 204, 21))
         draw.text((183, 75), f"SCENE {s_idx+1}/{len(sentences)}", fill=(15, 23, 42), font=font_tag, anchor="mm")
 
-        # Lencana visual "Cek Keranjang Kuning" di adegan terakhir
+        # Lencana visual gaya TikTok Shop ringkas di kiri bawah pada adegan terakhir
         if s_idx == len(sentences) - 1:
-            draw.rounded_rectangle([140, H - 135, W - 140, H - 88], radius=22, fill=(250, 204, 21))
-            draw.text((W // 2, H - 111), "CEK KERANJANG KUNING", fill=(15, 23, 42), font=font_cta, anchor="mm")
+            frame = draw_tiktok_yellow_bag(frame, font_cta, "Cek Keranjang Kuning")
+            draw = ImageDraw.Draw(frame)
 
         bar_w = int((t / total_dur) * (W - 72))
         draw.rectangle([36, H - 68, 36 + bar_w, H - 58], fill=(56, 189, 248))
