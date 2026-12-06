@@ -15,7 +15,7 @@ load_dotenv()
 os.makedirs("static/scenes", exist_ok=True)
 os.makedirs("uploads/scenes", exist_ok=True)
 
-app = FastAPI(title="Kantor 3D AI - Multi-Mode Review")
+app = FastAPI(title="Kantor 3D AI - Riset Tren & Multi-Mode Review")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -23,7 +23,11 @@ API_KEY = os.getenv("GEMINI_API_KEY", "")
 client = genai.Client(api_key=API_KEY) if API_KEY else None
 
 AGENTS = {
-    "Researcher": "Kamu adalah AI Researcher di Kantor 3D AI. Buat riset singkat, masalah audiens, dan hook viral untuk produk/topik ini.",
+    "Researcher": (
+        "Kamu adalah AI Researcher spesialis tren produk TikTok Affiliate & YouTube Shorts di Kantor 3D AI. "
+        "Berikan riset tajam berisi: 1) Potensi tren & target pembeli, 2) Masalah utama audiens yang diselesaikan, "
+        "3) Hook terkuat 3 detik pertama, dan 4) Rekomendasi gaya konten (Voice, Gerakan Saja, Dialog Ber-2, atau Unboxing Tangan)."
+    ),
     "Scriptwriter": (
         "Kamu adalah AI Scriptwriter profesional untuk konten review produk TikTok Affiliate. "
         "Tulis tepat 4 kalimat pendek yang saling menyambung mulus antar-transisi. "
@@ -37,7 +41,7 @@ AGENTS = {
         "Kamu adalah AI Visual Director di Kantor 3D AI. Buat tepat 4 prompt adegan visual bahasa Inggris "
         "yang selaras dan menyambung mulus dengan 4 adegan naskah, masing-masing 1 baris per adegan tanpa nomor atau bullet. "
         "Jaga latar tempat, suasana lingkungan, dan pencahayaan tetap konsisten di semua adegan, "
-        "dengan framing kamera proporsional (menjaga headroom wajah tetap utuh)."
+        "dengan framing kamera proporsional dan mengalir."
     ),
     "Marketing": "Kamu adalah AI Marketing di Kantor 3D AI. Buat judul viral, caption jualan yang mengarahkan ke keranjang kuning, dan hashtag TikTok Affiliate."
 }
@@ -47,6 +51,13 @@ PROPORTIONAL_CAMERA_GUIDES = [
     "Smoothly bridged medium close-up keeping full head and upper torso visible while showcasing product detail",
     "Seamless medium shot with natural movement/gesture demonstrating comfort and real-world use",
     "Confident medium shot with warm smile, inviting viewer to check the yellow shopping basket (keranjang kuning)"
+]
+
+UNBOXING_HAND_GUIDES = [
+    "Top-down POV overhead shot: clean hands rotating and opening a sleek product mailer box on a consistent textured surface",
+    "Top-down POV overhead shot: hands pulling back protective wrapping tissue paper and lifting the main product toward the camera",
+    "Top-down POV close-up: hands holding and tilting the product packaging to highlight label details, finish, and texture in natural daylight",
+    "Top-down flat-lay POV shot: all unboxed items neatly arranged together on the exact same surface, aesthetic showcase for call to action"
 ]
 
 def clear_custom_scenes():
@@ -91,20 +102,27 @@ def split_sentences(text: str, topic: str, mode: str) -> list:
         ]
         return [motion_labels[idx] if len(s.split()) > 10 else s for idx, s in enumerate(sentences)]
 
+    if mode == "unboxing_hands":
+        return [
+            "Unboxing 1: Tangan memutar & membuka tutup boks paket dari atas",
+            "Unboxing 2: Tangan menyibak kertas pelindung & mengangkat isi utama",
+            "Unboxing 3: Tangan mendekatkan detail kemasan produk ke kamera",
+            "Unboxing 4: Tampilan flat-lay rapi semua isi paket & keranjang kuning"
+        ]
+
     return sentences
 
-def build_consistent_background(visual_text: str, topic: str, use_bg: bool) -> str:
+def build_consistent_background(visual_text: str, topic: str, use_bg: bool, mode: str) -> str:
     clean_vis = re.sub(r'[*#>\-_`]', '', visual_text)
     lines = [re.sub(r'^\d+[\).\s:-]+', '', l).strip() for l in clean_vis.splitlines() if len(l.strip()) > 8]
     combined = f"{topic} {visual_text}".lower()
 
     if use_bg:
-        setting_phrase = "the exact uploaded background location with consistent surroundings, street/room layout, and lighting"
+        setting_phrase = "the exact uploaded background/surface with consistent surroundings and lighting"
+    elif mode == "unboxing_hands":
+        setting_phrase = "a consistent aesthetic patterned fabric/bedsheet or clean studio tabletop viewed from directly above (overhead top-down POV) with soft natural window daylight"
     elif any(k in combined for k in ["jalan", "jalanan", "street", "trotoar", "warung", "ruko", "motor", "indonesia"]):
-        setting_phrase = (
-            "an authentic Indonesian street sidewalk (trotoar) with local shopfronts/warung, tropical trees, "
-            "overhead utility lines, and natural daytime sunlight"
-        )
+        setting_phrase = "an authentic Indonesian street sidewalk (trotoar) with local shopfronts/warung, tropical trees, overhead utility lines, and natural daytime sunlight"
     else:
         setting_phrase = ""
         if lines:
@@ -122,72 +140,58 @@ def build_consistent_background(visual_text: str, topic: str, use_bg: bool) -> s
 def build_flow_prompts(visual_text: str, sentences: list, topic: str, use_char: bool, use_prod: bool, use_bg: bool, mode: str) -> list:
     clean_vis = re.sub(r'[*#>\-_`]', '', visual_text)
     lines = [re.sub(r'^\d+[\).\s:-]+', '', l).strip() for l in clean_vis.splitlines() if len(l.strip()) > 8]
-    bg_lock = build_consistent_background(visual_text, topic, use_bg)
+    bg_lock = build_consistent_background(visual_text, topic, use_bg, mode)
 
     prompts = []
     for i in range(4):
         base_action = lines[i] if i < len(lines) else f"Action for scene {i+1}: {sentences[i]}"
-        parts = [base_action, bg_lock, PROPORTIONAL_CAMERA_GUIDES[i]]
-        if mode == "dialogue_2":
+        cam_guide = UNBOXING_HAND_GUIDES[i] if mode == "unboxing_hands" else PROPORTIONAL_CAMERA_GUIDES[i]
+        parts = [base_action, bg_lock, cam_guide]
+        if mode == "unboxing_hands":
+            parts.append("First-person overhead hand unboxing aesthetic, clean manicured hands only (no face), realistic packaging shadows, smooth POV motion")
+        elif mode == "dialogue_2":
             parts.append("Two people (Person 1 and Person 2) in the same consistent scene, conversing naturally while reviewing the product")
         elif mode == "motion_only":
             parts.append("Pure physical movement and try-on/product demonstration without lip-sync speech or spoken text")
-        if use_char:
+        if use_char and mode != "unboxing_hands":
             parts.append("Keep the uploaded character's face, hair, and outfit identical and naturally placed in the environment")
         if use_prod:
             parts.append("Show the uploaded product clearly and naturally integrated with matching lighting and shadows")
-        parts.append("Vertical 9:16 framing, full head visible with balanced headroom, smooth visual transition, no text or watermarks")
+        parts.append("Vertical 9:16 framing, balanced composition, smooth visual transition, no text or watermarks")
         prompts.append(". ".join(parts) + ".")
     return prompts
 
 def build_unified_scene_script(scene_num: int, visual_prompt: str, voice_text: str, bg_lock: str, mode: str) -> str:
     label = "CTA Keranjang Kuning" if scene_num == 4 else f"Part {scene_num}"
+    if mode == "unboxing_hands":
+        return f"Scene {scene_num} ({label}) [Unboxing Gerakan Tangan POV]:\n{bg_lock}\nHand Action & POV Camera: {visual_prompt}\nStep Cue: {voice_text}"
     if mode == "motion_only":
-        return (
-            f"Scene {scene_num} ({label}) [Gerakan Saja + Latar Konsisten]:\n"
-            f"{bg_lock}\n"
-            f"Movement & Camera: {visual_prompt}\n"
-            f"Motion Cue: {voice_text}"
-        )
+        return f"Scene {scene_num} ({label}) [Gerakan Saja + Latar Konsisten]:\n{bg_lock}\nMovement & Camera: {visual_prompt}\nMotion Cue: {voice_text}"
     if mode == "dialogue_2":
-        return (
-            f"Scene {scene_num} ({label}) [Dialog Ber-2 + Latar Konsisten]:\n"
-            f"{bg_lock}\n"
-            f"Camera & Visual: {visual_prompt}\n"
-            f"Dialogue Line: {voice_text}"
-        )
-    return (
-        f"Scene {scene_num} ({label}) [Review Voice + Latar Konsisten]:\n"
-        f"{bg_lock}\n"
-        f"Camera & Visual: {visual_prompt}\n"
-        f"Voiceover (Indonesian): \"{voice_text}\""
-    )
+        return f"Scene {scene_num} ({label}) [Dialog Ber-2 + Latar Konsisten]:\n{bg_lock}\nCamera & Visual: {visual_prompt}\nDialogue Line: {voice_text}"
+    return f"Scene {scene_num} ({label}) [Review Voice + Latar Konsisten]:\n{bg_lock}\nCamera & Visual: {visual_prompt}\nVoiceover (Indonesian): \"{voice_text}\""
 
 @app.post("/upload-character")
 async def upload_character(file: UploadFile = File(...)):
-    content = await file.read()
-    Image.open(io.BytesIO(content)).convert("RGBA").save("uploads/character.png", "PNG")
+    Image.open(io.BytesIO(await file.read())).convert("RGBA").save("uploads/character.png", "PNG")
     return {"status": "ok", "message": "Foto karakter berhasil diperbarui!"}
 
 @app.post("/upload-product")
 async def upload_product(file: UploadFile = File(...)):
-    content = await file.read()
-    Image.open(io.BytesIO(content)).convert("RGBA").save("uploads/product.png", "PNG")
+    Image.open(io.BytesIO(await file.read())).convert("RGBA").save("uploads/product.png", "PNG")
     return {"status": "ok", "message": "Foto produk berhasil diperbarui!"}
 
 @app.post("/upload-background")
 async def upload_background(file: UploadFile = File(...)):
-    content = await file.read()
-    Image.open(io.BytesIO(content)).convert("RGB").save("uploads/background.jpg", "JPEG", quality=92)
-    return {"status": "ok", "message": "Latar belakang tetap berhasil diperbarui!"}
+    Image.open(io.BytesIO(await file.read())).convert("RGB").save("uploads/background.jpg", "JPEG", quality=92)
+    return {"status": "ok", "message": "Latar belakang / alas unboxing tetap berhasil diperbarui!"}
 
 @app.post("/upload-flow-scenes")
 async def upload_flow_scenes(files: List[UploadFile] = File(...)):
     clear_custom_scenes()
     saved = 0
     for idx, f in enumerate(files[:4]):
-        content = await f.read()
-        Image.open(io.BytesIO(content)).convert("RGB").save(f"uploads/scenes/flow_{idx+1}.jpg", "JPEG", quality=92)
+        Image.open(io.BytesIO(await f.read())).convert("RGB").save(f"uploads/scenes/flow_{idx+1}.jpg", "JPEG", quality=92)
         saved += 1
     return {"status": "ok", "count": saved, "message": f"{saved} foto adegan dari Flow siap dipakai!"}
 
@@ -196,15 +200,12 @@ async def clear_flow_scenes():
     clear_custom_scenes()
     return {"status": "ok", "message": "Mode otomatis AI diaktifkan kembali."}
 
-def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bool, use_prod: bool, use_bg: bool) -> Image.Image:
+def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bool, use_prod: bool, use_bg: bool, mode: str) -> Image.Image:
     full_w, full_h = W + 80, H + 140
     flow_path = f"uploads/scenes/flow_{idx+1}.jpg"
-    char_path = "uploads/character.png"
-    prod_path = "uploads/product.png"
-    bg_path = "uploads/background.jpg"
-
+    char_path, prod_path, bg_path = "uploads/character.png", "uploads/product.png", "uploads/background.jpg"
     has_flow = os.path.exists(flow_path)
-    has_char = use_char and os.path.exists(char_path)
+    has_char = use_char and mode != "unboxing_hands" and os.path.exists(char_path)
     has_prod = use_prod and os.path.exists(prod_path)
     has_bg = use_bg and os.path.exists(bg_path)
 
@@ -219,11 +220,7 @@ def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bo
             if has_char: contents.append(Image.open(char_path).convert("RGB"))
             if has_prod: contents.append(Image.open(prod_path).convert("RGB"))
             contents.append(scene_prompt)
-            res = client.models.generate_content(
-                model="gemini-2.5-flash-image",
-                contents=contents,
-                config=types.GenerateContentConfig(response_modalities=["IMAGE", "TEXT"])
-            )
+            res = client.models.generate_content(model="gemini-2.5-flash-image", contents=contents, config=types.GenerateContentConfig(response_modalities=["IMAGE", "TEXT"]))
             if res.candidates:
                 for part in res.candidates[0].content.parts:
                     if getattr(part, "inline_data", None) and part.inline_data.data:
@@ -234,11 +231,7 @@ def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bo
 
         if base_img is None:
             try:
-                res_img = client.models.generate_images(
-                    model="imagen-3.0-generate-002",
-                    prompt=scene_prompt,
-                    config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio="9:16", output_mime_type="image/jpeg")
-                )
+                res_img = client.models.generate_images(model="imagen-3.0-generate-002", prompt=scene_prompt, config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio="9:16", output_mime_type="image/jpeg"))
                 if res_img.generated_images:
                     base_img = ImageOps.fit(Image.open(io.BytesIO(res_img.generated_images[0].image.image_bytes)).convert("RGB"), (full_w, full_h), Image.Resampling.LANCZOS)
             except Exception as e2:
@@ -247,32 +240,29 @@ def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bo
     if base_img is None:
         if has_bg:
             base_img = ImageOps.fit(Image.open(bg_path).convert("RGB"), (full_w, full_h), Image.Resampling.LANCZOS)
+        elif mode == "unboxing_hands":
+            base_img = Image.new("RGB", (full_w, full_h), (226, 223, 218))
+            ImageDraw.Draw(base_img).rounded_rectangle([90, 260, full_w - 90, full_h - 320], radius=32, fill=(203, 200, 194), outline=(168, 162, 158), width=5)
         else:
             c1, c2 = (30, 58, 95), (125, 165, 195)
             base_img = Image.new("RGB", (full_w, full_h), c1)
             d = ImageDraw.Draw(base_img)
             for y in range(full_h):
-                r = int(c1[0] + (c2[0] - c1[0]) * (y / full_h))
-                g = int(c1[1] + (c2[1] - c1[1]) * (y / full_h))
-                b = int(c1[2] + (c2[2] - c1[2]) * (y / full_h))
-                d.line([(0, y), (full_w, y)], fill=(r, g, b))
+                d.line([(0, y), (full_w, y)], fill=(int(c1[0]+(c2[0]-c1[0])*(y/full_h)), int(c1[1]+(c2[1]-c1[1])*(y/full_h)), int(c1[2]+(c2[2]-c1[2])*(y/full_h))))
             d.rectangle([0, full_h - 420, full_w, full_h - 240], fill=(71, 85, 105))
             d.rectangle([0, full_h - 240, full_w, full_h], fill=(100, 116, 139))
 
         canvas = base_img.convert("RGBA")
         if has_char:
             c_img = ImageOps.contain(Image.open(char_path).convert("RGBA"), (340, 440), Image.Resampling.LANCZOS)
-            cx = 36 if has_prod else ((full_w - c_img.width) // 2)
-            cy = (full_h // 2) - 240
-            canvas.paste(c_img, (cx, cy), c_img)
+            canvas.paste(c_img, (36 if has_prod else ((full_w - c_img.width) // 2), (full_h // 2) - 240), c_img)
         if not has_flow and has_prod:
-            prod = ImageOps.contain(Image.open(prod_path).convert("RGBA"), (320, 320), Image.Resampling.LANCZOS)
+            prod = ImageOps.contain(Image.open(prod_path).convert("RGBA"), (340, 340), Image.Resampling.LANCZOS)
             card_w, card_h = prod.width + 28, prod.height + 28
             px = (full_w - card_w - 36) if has_char else ((full_w - card_w) // 2)
             py = (full_h // 2) - 180
             overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-            od = ImageDraw.Draw(overlay)
-            od.rounded_rectangle([px, py, px + card_w, py + card_h], radius=22, fill=(255, 255, 255, 235), outline=(250, 204, 21, 255), width=4)
+            ImageDraw.Draw(overlay).rounded_rectangle([px, py, px + card_w, py + card_h], radius=22, fill=(255, 255, 255, 235), outline=(250, 204, 21, 255), width=4)
             canvas = Image.alpha_composite(canvas, overlay)
             canvas.paste(prod, (px + 14, py + 14), prod)
         base_img = canvas.convert("RGB")
@@ -315,17 +305,13 @@ def draw_tiktok_yellow_bag(frame: Image.Image, font_cta, label_text: str = "Cek 
     return Image.alpha_composite(frame.convert("RGBA"), overlay).convert("RGB")
 
 def get_audio_duration(path: str) -> float:
-    res = subprocess.check_output([
-        "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", path
-    ])
+    res = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path])
     return max(1.5, float(res.strip()))
 
 async def render_video_from_scenes(sentences: list, scenes_bg: list, mode: str, out_file: str = "output_kantor_ai.mp4"):
     os.makedirs("temp_audio", exist_ok=True)
     W, H, fps = 720, 1280, 24
-
-    if mode == "motion_only":
+    if mode in ("motion_only", "unboxing_hands"):
         per_scene = 3.5
         scene_timings = [(i * per_scene, (i + 1) * per_scene) for i in range(len(sentences))]
         total_dur = len(sentences) * per_scene
@@ -363,10 +349,7 @@ async def render_video_from_scenes(sentences: list, scenes_bg: list, mode: str, 
     font_tag = ImageFont.truetype("Roboto-Bold.ttf", 23) if os.path.exists("Roboto-Bold.ttf") else ImageFont.load_default()
     font_cta = ImageFont.truetype("Roboto-Bold.ttf", 21) if os.path.exists("Roboto-Bold.ttf") else ImageFont.load_default()
 
-    proc = subprocess.Popen([
-        "ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo", "-s", f"{W}x{H}", "-pix_fmt", "rgb24", "-r", str(fps),
-        "-i", "-", *audio_inputs, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", *audio_args, out_file
-    ], stdin=subprocess.PIPE)
+    proc = subprocess.Popen(["ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo", "-s", f"{W}x{H}", "-pix_fmt", "rgb24", "-r", str(fps), "-i", "-", *audio_inputs, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", *audio_args, out_file], stdin=subprocess.PIPE)
 
     for f_idx in range(total_frames):
         t = f_idx / fps
@@ -391,9 +374,9 @@ async def render_video_from_scenes(sentences: list, scenes_bg: list, mode: str, 
         ImageDraw.Draw(overlay).rounded_rectangle([32, H - 385, W - 32, H - 150], radius=24, fill=(15, 23, 42, 205))
         frame = Image.alpha_composite(frame.convert("RGBA"), overlay).convert("RGB")
         draw = ImageDraw.Draw(frame)
-        mode_tag = {"voice": "VOICE", "motion_only": "GERAKAN", "dialogue_2": "DIALOG 2"}.get(mode, "VOICE")
-        draw.rounded_rectangle([36, 52, 390, 98], radius=20, fill=(250, 204, 21))
-        draw.text((213, 75), f"SCENE {s_idx+1}/{len(sentences)} • {mode_tag}", fill=(15, 23, 42), font=font_tag, anchor="mm")
+        mode_tag = {"voice": "VOICE", "motion_only": "GERAKAN", "dialogue_2": "DIALOG 2", "unboxing_hands": "UNBOXING"}.get(mode, "VOICE")
+        draw.rounded_rectangle([36, 52, 410, 98], radius=20, fill=(250, 204, 21))
+        draw.text((223, 75), f"SCENE {s_idx+1}/{len(sentences)} • {mode_tag}", fill=(15, 23, 42), font=font_tag, anchor="mm")
         draw.rectangle([36, H - 105, 36 + int((t / total_dur) * (W - 72)), H - 95], fill=(56, 189, 248))
         draw.multiline_text((W // 2, H - 268), textwrap.fill(sentences[s_idx], width=28), fill=(255, 255, 255), font=font, anchor="mm", align="center", spacing=12)
         proc.stdin.write(frame.tobytes())
@@ -407,7 +390,7 @@ HTML_DASHBOARD = """
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Kantor 3D AI - Pilihan Mode Review</title>
+<title>Kantor 3D AI - Riset Produk & Multi-Mode Review</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; }
   .header { text-align: center; padding: 10px 0 14px; border-bottom: 1px solid #1e293b; }
@@ -427,8 +410,10 @@ HTML_DASHBOARD = """
   .preview-thumb { width: 46px; height: 46px; object-fit: cover; border-radius: 8px; display: none; border: 2px solid #22c55e; }
   .status-txt { font-size: 0.73rem; color: #94a3b8; margin-top: 4px; }
   .mini-btn { background: #334155; color: #e2e8f0; border: none; font-size: 0.75rem; padding: 6px 10px; border-radius: 7px; margin-top: 6px; cursor: pointer; }
-  .input-box { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+  .input-box { display: flex; flex-direction: column; gap: 9px; margin: 12px 0; }
   textarea { width: 100%; box-sizing: border-box; background: #1e293b; color: #fff; border: 1px solid #334155; border-radius: 10px; padding: 12px; font-size: 0.9rem; min-height: 70px; }
+  .btn-row { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  button.research-btn { background: linear-gradient(135deg, #0d9488, #059669); color: white; border: none; padding: 12px; border-radius: 10px; font-weight: bold; font-size: 0.9rem; cursor: pointer; }
   button.main-btn { background: linear-gradient(135deg, #0284c7, #2563eb); color: white; border: none; padding: 13px; border-radius: 10px; font-weight: bold; font-size: 0.95rem; cursor: pointer; }
   button:disabled { opacity: 0.5; }
   .video-box { display: none; background: #1e293b; border: 2px solid #22c55e; border-radius: 12px; padding: 14px; margin: 14px 0; text-align: center; }
@@ -454,83 +439,56 @@ HTML_DASHBOARD = """
   .badge { font-size: 0.72rem; padding: 3px 8px; border-radius: 99px; background: #334155; color: #cbd5e1; }
   .badge.working { background: #ca8a04; color: #fff; }
   .badge.done { background: #16a34a; color: #fff; }
-  .output { font-size: 0.85rem; line-height: 1.45; white-space: pre-wrap; color: #e2e8f0; max-height: 220px; overflow-y: auto; }
+  .output { font-size: 0.85rem; line-height: 1.45; white-space: pre-wrap; color: #e2e8f0; max-height: 240px; overflow-y: auto; }
 </style>
 </head>
 <body>
   <div class="header">
     <h1>🏢 Kantor 3D AI Studio</h1>
-    <p>Pilihan Review Voice • Gerakan Saja • Dialog Ber-2</p>
+    <p>Riset Produk Tren • Voice • Gerakan • Dialog Ber-2 • Unboxing Tangan</p>
   </div>
-
   <div class="mode-box">
     <label for="reviewMode" class="mode-label">🎭 Pilih Gaya Review Konten</label>
     <select id="reviewMode" class="mode-select" onchange="updateModeHint()">
       <option value="voice">🎙️ Review dengan Voice (Narasi menyambung + TTS + Keranjang Kuning)</option>
       <option value="motion_only">🕺 Review Gerakan Saja (Fokus gerak/try-on tanpa suara TTS)</option>
       <option value="dialogue_2">👥 Review Dialog Ber-2 (Obrolan 2 orang + 2 suara TTS + Keranjang Kuning)</option>
+      <option value="unboxing_hands">📦 Unboxing Gerakan Tangan (POV dari atas buka paket + flat-lay tanpa TTS)</option>
     </select>
     <div id="modeHint" class="mode-hint">Narasi 4 adegan menyambung mulus dengan suara TTS dan diakhiri ajakan cek keranjang kuning.</div>
   </div>
-
   <div class="asset-grid">
-    <div class="upload-card">
-      <div class="upload-title">🧑 1. Foto Karakter (Bisa Diganti Tiap Ganti Produk)</div>
-      <div class="upload-row"><input type="file" id="charFile" accept="image/*" onchange="uploadAsset('char')"><img id="charThumb" class="preview-thumb"></div>
-      <div id="charStatus" class="status-txt">Kosongkan jika ingin memakai karakter bawaan otomatis.</div>
-    </div>
-    <div class="upload-card">
-      <div class="upload-title">📦 2. Foto Produk (Opsional)</div>
-      <div class="upload-row"><input type="file" id="prodFile" accept="image/*" onchange="uploadAsset('prod')"><img id="prodThumb" class="preview-thumb"></div>
-      <div id="prodStatus" class="status-txt">Pilih foto produk dari galeri HP untuk ditampilkan di adegan.</div>
-    </div>
-    <div class="upload-card">
-      <div class="upload-title">🛣️ 3. Latar Belakang Tetap (Opsional)</div>
-      <div class="upload-row"><input type="file" id="bgFile" accept="image/*" onchange="uploadAsset('bg')"><img id="bgThumb" class="preview-thumb"></div>
-      <div id="bgStatus" class="status-txt">Unggah 1 foto latar (mis. jalanan Indonesia) agar semua adegan tetap di latar yang sama.</div>
-    </div>
-    <div class="upload-card flow-card">
-      <div class="upload-title">✨ 4. Upload Foto Adegan dari Google Flow (Opsional)</div>
-      <div class="upload-row"><input type="file" id="flowFiles" accept="image/*" multiple onchange="uploadFlowScenes()"></div>
-      <div id="flowStatus" class="status-txt">Pilih hingga 4 gambar hasil Google Flow, atau biarkan kosong agar otomatis.</div>
-      <button type="button" class="mini-btn" onclick="clearFlow()">♻️ Pakai Mode Otomatis</button>
-    </div>
+    <div class="upload-card"><div class="upload-title">🧑 1. Foto Karakter (Bisa Diganti Tiap Ganti Produk)</div><div class="upload-row"><input type="file" id="charFile" accept="image/*" onchange="uploadAsset('char')"><img id="charThumb" class="preview-thumb"></div><div id="charStatus" class="status-txt">Kosongkan jika memakai mode Unboxing Tangan atau karakter bawaan.</div></div>
+    <div class="upload-card"><div class="upload-title">📦 2. Foto Produk (Opsional)</div><div class="upload-row"><input type="file" id="prodFile" accept="image/*" onchange="uploadAsset('prod')"><img id="prodThumb" class="preview-thumb"></div><div id="prodStatus" class="status-txt">Pilih foto produk dari galeri HP untuk ditampilkan di adegan.</div></div>
+    <div class="upload-card"><div class="upload-title">🛣️ 3. Latar / Alas Unboxing Tetap (Opsional)</div><div class="upload-row"><input type="file" id="bgFile" accept="image/*" onchange="uploadAsset('bg')"><img id="bgThumb" class="preview-thumb"></div><div id="bgStatus" class="status-txt">Unggah 1 foto latar (jalan/ruangan) atau alas meja/kain untuk unboxing agar konsisten.</div></div>
+    <div class="upload-card flow-card"><div class="upload-title">✨ 4. Upload Foto Adegan dari Google Flow (Opsional)</div><div class="upload-row"><input type="file" id="flowFiles" accept="image/*" multiple onchange="uploadFlowScenes()"></div><div id="flowStatus" class="status-txt">Pilih hingga 4 gambar hasil Google Flow, atau biarkan kosong agar otomatis.</div><button type="button" class="mini-btn" onclick="clearFlow()">♻️ Pakai Mode Otomatis</button></div>
   </div>
-
   <div class="input-box">
-    <textarea id="topic" placeholder="Tulis nama & keunggulan produk yang direview..."></textarea>
-    <button id="runBtn" class="main-btn" onclick="startAgents()">🚀 Jalankan 6 Karyawan AI & Render Video</button>
+    <textarea id="topic" placeholder="Tulis kategori produk untuk diriset (mis. fashion pria / skincare) atau nama produk yang ingin direview..."></textarea>
+    <div class="btn-row">
+      <button id="resBtn" class="research-btn" onclick="startResearchOnly()">🔍 Riset Produk Tren Dulu (Karyawan 1 Saja)</button>
+      <button id="runBtn" class="main-btn" onclick="startAgents()">🚀 Jalankan 6 Karyawan AI & Render Video</button>
+    </div>
   </div>
-
   <div id="videoBox" class="video-box">
     <h3 style="margin:0 0 10px; color:#4ade80;">🎬 Video Review Selesai Dirender!</h3>
     <video id="player" controls playsinline></video><br>
     <a class="dl-btn" href="/download-video" download="video_kantor_3d_ai.mp4">⬇️ Download Video MP4 ke HP</a>
   </div>
-
   <div class="grid">
-    <div class="card"><div class="card-header"><span class="agent-name">🔍 1. Researcher</span><span id="status-Researcher" class="badge">Siap</span></div><div id="out-Researcher" class="output">Menunggu instruksi...</div></div>
+    <div class="card"><div class="card-header"><span class="agent-name">🔍 1. Researcher (Riset Produk Tren)</span><span id="status-Researcher" class="badge">Siap</span></div><div id="out-Researcher" class="output">Klik "Riset Produk Tren Dulu" untuk mencari ide produk & angle konten sebelum produksi...</div></div>
     <div class="card"><div class="card-header"><span class="agent-name">✍️ 2. Scriptwriter</span><span id="status-Scriptwriter" class="badge">Siap</span></div><div id="out-Scriptwriter" class="output">Menunggu instruksi...</div></div>
-    <div class="card">
-      <div class="card-header"><span class="agent-name">🎬 3. Visual Director</span><span id="status-Visual Director" class="badge">Siap</span></div>
-      <div id="out-Visual Director" class="output">Menunggu instruksi...</div>
-      <div id="sceneCopyList" class="scene-pack-list"></div>
-    </div>
-    <div class="card">
-      <div class="card-header"><span class="agent-name">🎨 4. Scene Artist</span><span id="status-Scene Artist" class="badge">Siap</span></div>
-      <div id="out-Scene Artist" class="output">Menyiapkan 4 foto adegan...</div>
-      <div id="sceneGallery" class="scene-gallery"></div>
-    </div>
+    <div class="card"><div class="card-header"><span class="agent-name">🎬 3. Visual Director</span><span id="status-Visual Director" class="badge">Siap</span></div><div id="out-Visual Director" class="output">Menunggu instruksi...</div><div id="sceneCopyList" class="scene-pack-list"></div></div>
+    <div class="card"><div class="card-header"><span class="agent-name">🎨 4. Scene Artist</span><span id="status-Scene Artist" class="badge">Siap</span></div><div id="out-Scene Artist" class="output">Menyiapkan 4 foto adegan...</div><div id="sceneGallery" class="scene-gallery"></div></div>
     <div class="card"><div class="card-header"><span class="agent-name">📢 5. Marketing</span><span id="status-Marketing" class="badge">Siap</span></div><div id="out-Marketing" class="output">Menunggu instruksi...</div></div>
     <div class="card"><div class="card-header"><span class="agent-name">🎥 6. Video Producer</span><span id="status-Video Producer" class="badge">Siap</span></div><div id="out-Video Producer" class="output">Merakit video sesuai gaya review yang dipilih...</div></div>
   </div>
-
 <script>
   let hasChar = false, hasProd = false, hasBg = false, scenePacksCache = [];
   function updateModeHint() {
-    const mode = document.getElementById('reviewMode').value;
-    const hint = document.getElementById('modeHint');
-    if (mode === 'motion_only') hint.innerText = 'Fokus pada peragaan gerak/try-on & prompt gerakan tanpa suara TTS.';
+    const mode = document.getElementById('reviewMode').value, hint = document.getElementById('modeHint');
+    if (mode === 'unboxing_hands') hint.innerText = 'POV tangan dari atas membuka boks paket, mengeluarkan isi produk, detail kemasan, lalu flat-lay estetik (tanpa suara TTS).';
+    else if (mode === 'motion_only') hint.innerText = 'Fokus pada peragaan gerak/try-on & prompt gerakan tanpa suara TTS.';
     else if (mode === 'dialogue_2') hint.innerText = 'Naskah & suara bergantian antara Orang 1 dan Orang 2 hingga ajakan keranjang kuning.';
     else hint.innerText = 'Narasi 4 adegan menyambung mulus dengan suara TTS dan diakhiri ajakan cek keranjang kuning.';
   }
@@ -546,14 +504,12 @@ HTML_DASHBOARD = """
   function copySceneByIndex(idx, kind, btnEl) {
     const item = scenePacksCache[idx]; if (!item) return;
     let val = item.unified_script;
-    if (kind === 'visual') val = item.visual_prompt;
-    else if (kind === 'voice') val = item.voice_text;
+    if (kind === 'visual') val = item.visual_prompt; else if (kind === 'voice') val = item.voice_text;
     copyText(val, btnEl);
   }
   function renderSceneCopyCards(packs) {
     scenePacksCache = packs || [];
-    const wrap = document.getElementById('sceneCopyList');
-    wrap.innerHTML = scenePacksCache.map((p, i) => `
+    document.getElementById('sceneCopyList').innerHTML = scenePacksCache.map((p, i) => `
       <div class="scene-pack">
         <div class="scene-pack-head">Adegan ${i + 1}${i === 3 ? ' — Penutup & CTA Keranjang Kuning' : ''}</div>
         <div class="sub-label">Paket Adegan Menyatu:</div>
@@ -567,13 +523,8 @@ HTML_DASHBOARD = """
     `).join('');
   }
   async function uploadAsset(type) {
-    const map = {
-      char: { input: 'charFile', thumb: 'charThumb', status: 'charStatus', url: '/upload-character', ok: '✅ Foto karakter aktif!' },
-      prod: { input: 'prodFile', thumb: 'prodThumb', status: 'prodStatus', url: '/upload-product', ok: '✅ Foto produk aktif!' },
-      bg:   { input: 'bgFile',   thumb: 'bgThumb',   status: 'bgStatus',   url: '/upload-background', ok: '✅ Latar belakang tetap aktif!' }
-    };
-    const cfg = map[type], input = document.getElementById(cfg.input);
-    if (!input.files.length) return;
+    const map = { char: { input: 'charFile', thumb: 'charThumb', status: 'charStatus', url: '/upload-character', ok: '✅ Foto karakter aktif!' }, prod: { input: 'prodFile', thumb: 'prodThumb', status: 'prodStatus', url: '/upload-product', ok: '✅ Foto produk aktif!' }, bg: { input: 'bgFile', thumb: 'bgThumb', status: 'bgStatus', url: '/upload-background', ok: '✅ Latar / alas tetap aktif!' } };
+    const cfg = map[type], input = document.getElementById(cfg.input); if (!input.files.length) return;
     const file = input.files[0], fd = new FormData(); fd.append('file', file);
     const statusEl = document.getElementById(cfg.status); statusEl.innerText = '⏳ Mengunggah...';
     const res = await fetch(cfg.url, { method: 'POST', body: fd });
@@ -585,11 +536,9 @@ HTML_DASHBOARD = """
   }
   async function uploadFlowScenes() {
     const input = document.getElementById('flowFiles'); if (!input.files.length) return;
-    const fd = new FormData();
-    for (let i = 0; i < Math.min(input.files.length, 4); i++) fd.append('files', input.files[i]);
+    const fd = new FormData(); for (let i = 0; i < Math.min(input.files.length, 4); i++) fd.append('files', input.files[i]);
     const statusEl = document.getElementById('flowStatus'); statusEl.innerText = '⏳ Mengunggah gambar dari Google Flow...';
-    const res = await fetch('/upload-flow-scenes', { method: 'POST', body: fd });
-    const data = await res.json();
+    const res = await fetch('/upload-flow-scenes', { method: 'POST', body: fd }); const data = await res.json();
     if (res.ok) { statusEl.innerText = '✅ ' + data.message; statusEl.style.color = '#c084fc'; }
   }
   async function clearFlow() {
@@ -599,6 +548,7 @@ HTML_DASHBOARD = """
   }
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   let ws;
+  function setButtonsDisabled(flag) { document.getElementById('runBtn').disabled = flag; document.getElementById('resBtn').disabled = flag; }
   function connect() {
     ws = new WebSocket(`${proto}//${location.host}/ws`);
     ws.onmessage = (e) => {
@@ -609,17 +559,11 @@ HTML_DASHBOARD = """
         else if (data.status === 'done') { badge.className = 'badge done'; badge.innerText = 'Selesai'; out.innerText = data.output; }
       }
       if (data.scene_packs) renderSceneCopyCards(data.scene_packs);
-      if (data.scenes) {
-        document.getElementById('sceneGallery').innerHTML = data.scenes.map((url, i) => `
-          <div class="scene-item"><img src="${url}?t=${Date.now()}"><a href="${url}" download="adegan_${i+1}.jpg">⬇️ Adegan ${i+1}</a></div>
-        `).join('');
-      }
-      if (data.video_ready) {
-        document.getElementById('videoBox').style.display = 'block';
-        document.getElementById('player').src = '/download-video?t=' + Date.now();
-      }
-      if (data.status === 'completed' || data.error) {
-        document.getElementById('runBtn').disabled = false;
+      if (data.scenes) document.getElementById('sceneGallery').innerHTML = data.scenes.map((url, i) => `<div class="scene-item"><img src="${url}?t=${Date.now()}"><a href="${url}" download="adegan_${i+1}.jpg">⬇️ Adegan ${i+1}</a></div>`).join('');
+      if (data.video_ready) { document.getElementById('videoBox').style.display = 'block'; document.getElementById('player').src = '/download-video?t=' + Date.now(); }
+      if (data.status === 'research_done' || data.status === 'completed' || data.error) {
+        setButtonsDisabled(false);
+        document.getElementById('resBtn').innerText = '🔍 Riset Produk Tren Dulu (Karyawan 1 Saja)';
         document.getElementById('runBtn').innerText = '🚀 Jalankan 6 Karyawan AI & Render Video';
         if (data.error) alert(data.error);
       }
@@ -627,17 +571,23 @@ HTML_DASHBOARD = """
     ws.onclose = () => setTimeout(connect, 2000);
   }
   connect();
+  function startResearchOnly() {
+    const topic = document.getElementById('topic').value.trim() || 'Produk affiliate yang sedang tren dan laris di TikTok & Shorts saat ini';
+    setButtonsDisabled(true); document.getElementById('resBtn').innerText = '⏳ Researcher Sedang Meriset Tren...';
+    document.getElementById('status-Researcher').className = 'badge working'; document.getElementById('status-Researcher').innerText = 'Meriset...';
+    document.getElementById('out-Researcher').innerText = 'Menganalisis produk potensial & tren konten...';
+    ws.send(JSON.stringify({ action: 'research_only', topic }));
+  }
   function startAgents() {
     const topic = document.getElementById('topic').value.trim(), mode = document.getElementById('reviewMode').value;
     if (!topic) return alert('Isi topik atau deskripsi produk terlebih dahulu!');
-    document.getElementById('videoBox').style.display = 'none';
-    document.getElementById('sceneGallery').innerHTML = ''; document.getElementById('sceneCopyList').innerHTML = '';
-    document.getElementById('runBtn').disabled = true; document.getElementById('runBtn').innerText = '⏳ 6 Karyawan AI Sedang Bekerja...';
+    document.getElementById('videoBox').style.display = 'none'; document.getElementById('sceneGallery').innerHTML = ''; document.getElementById('sceneCopyList').innerHTML = '';
+    setButtonsDisabled(true); document.getElementById('runBtn').innerText = '⏳ 6 Karyawan AI Sedang Bekerja...';
     ['Researcher','Scriptwriter','Visual Director','Scene Artist','Marketing','Video Producer'].forEach(a => {
       document.getElementById('status-' + a).className = 'badge'; document.getElementById('status-' + a).innerText = 'Antre';
       document.getElementById('out-' + a).innerText = 'Menunggu giliran...';
     });
-    ws.send(JSON.stringify({ topic, mode, use_char: hasChar, use_prod: hasProd, use_bg: hasBg }));
+    ws.send(JSON.stringify({ action: 'full_run', topic, mode, use_char: hasChar, use_prod: hasProd, use_bg: hasBg }));
   }
 </script>
 </body>
@@ -658,6 +608,7 @@ async def websocket_endpoint(websocket: WebSocket):
     try:
         while True:
             payload = json.loads(await websocket.receive_text())
+            action = payload.get("action", "full_run")
             topic = payload.get("topic", "Konten review produk")
             mode = payload.get("mode", "voice")
             use_char = payload.get("use_char", False)
@@ -667,7 +618,17 @@ async def websocket_endpoint(websocket: WebSocket):
                 await websocket.send_json({"error": "GEMINI_API_KEY belum diatur di .env"})
                 continue
 
+            if action == "research_only":
+                await websocket.send_json({"agent": "Researcher", "status": "working", "message": "Researcher sedang meriset tren produk & peluang konten..."})
+                prompt_riset = f"{AGENTS['Researcher']}\n\nPermintaan riset: {topic}\nBerikan 3-5 rekomendasi ide produk spesifik yang sedang diminati, alasan kenapa mudah viral untuk affiliate, ide hook 3 detik pertama, dan rekomendasi mode video (Voice / Gerakan Saja / Dialog Ber-2 / Unboxing Gerakan Tangan)."
+                res = client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt_riset)
+                await websocket.send_json({"agent": "Researcher", "status": "done", "output": res.text or ""})
+                await websocket.send_json({"status": "research_done"})
+                continue
+
             mode_instruction = (
+                "Mode aktif: UNBOXING GERAKAN TANGAN (POV TOP-DOWN). Fokus pada adegan tangan dari atas membuka paket, menyibak kertas pelindung, memperlihatkan detail kemasan produk, dan flat-lay estetik semua isi paket."
+                if mode == "unboxing_hands" else
                 "Mode aktif: REVIEW GERAKAN SAJA. Fokus pada instruksi gerakan tubuh, peragaan/try-on produk, dan ekspresi visual."
                 if mode == "motion_only" else
                 "Mode aktif: REVIEW DIALOG BER-2. Buat naskah percakapan 4 baris bergantian antara 'Orang 1:' dan 'Orang 2:' hingga ajakan keranjang kuning di baris ke-4."
@@ -688,14 +649,14 @@ async def websocket_endpoint(websocket: WebSocket):
                 await websocket.send_json({"agent": agent_name, "status": "done", "output": result_text})
 
             sentences = split_sentences(script_output, topic, mode)
-            bg_lock = build_consistent_background(visual_output, topic, use_bg)
+            bg_lock = build_consistent_background(visual_output, topic, use_bg, mode)
             flow_prompts = build_flow_prompts(visual_output, sentences, topic, use_char, use_prod, use_bg, mode)
             scene_packs = [{"scene": i + 1, "visual_prompt": flow_prompts[i], "voice_text": sentences[i], "unified_script": build_unified_scene_script(i + 1, flow_prompts[i], sentences[i], bg_lock, mode)} for i in range(len(sentences))]
             await websocket.send_json({"agent": "Visual Director", "status": "done", "output": visual_output, "scene_packs": scene_packs})
 
             await websocket.send_json({"agent": "Scene Artist", "status": "working", "message": f"Menyiapkan {len(sentences)} foto adegan..."})
             loop = asyncio.get_event_loop()
-            scenes_bg = await asyncio.gather(*[loop.run_in_executor(None, create_scene_image, flow_prompts[i], i, 720, 1280, use_char, use_prod, use_bg) for i in range(len(sentences))])
+            scenes_bg = await asyncio.gather(*[loop.run_in_executor(None, create_scene_image, flow_prompts[i], i, 720, 1280, use_char, use_prod, use_bg, mode) for i in range(len(sentences))])
             await websocket.send_json({"agent": "Scene Artist", "status": "done", "output": f"{len(sentences)} foto adegan siap!", "scenes": [f"/static/scenes/scene_{i+1}.jpg" for i in range(len(sentences))]})
 
             await websocket.send_json({"agent": "Marketing", "status": "working", "message": "Marketing sedang menyusun caption & hashtag..."})
