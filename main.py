@@ -1,4 +1,4 @@
-import os, io, json, re, asyncio, subprocess, textwrap
+import os, io, json, re, math, asyncio, subprocess, textwrap
 from typing import List
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File
 from fastapi.responses import HTMLResponse, FileResponse
@@ -8,14 +8,14 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 import edge_tts
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageEnhance
 
 load_dotenv()
 
 os.makedirs("static/scenes", exist_ok=True)
 os.makedirs("uploads/scenes", exist_ok=True)
 
-app = FastAPI(title="Kantor 3D AI - Consistent Background & Proportional Camera")
+app = FastAPI(title="Kantor 3D AI - Seamless Review & Keranjang Kuning")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -23,25 +23,32 @@ API_KEY = os.getenv("GEMINI_API_KEY", "")
 client = genai.Client(api_key=API_KEY) if API_KEY else None
 
 AGENTS = {
-    "Researcher": "Kamu adalah AI Researcher di Kantor 3D AI. Buat riset singkat, masalah audiens, dan hook viral untuk topik/produk ini.",
+    "Researcher": "Kamu adalah AI Researcher di Kantor 3D AI. Buat riset singkat, masalah audiens, dan hook viral untuk produk/topik ini.",
     "Scriptwriter": (
-        "Kamu adalah AI Scriptwriter di Kantor 3D AI. Tulis tepat 4 kalimat voiceover pendek dan persuasif "
-        "untuk 4 adegan video. Pisahkan per kalimat di baris baru, tanpa nomor atau emoji agar siap dibacakan TTS."
+        "Kamu adalah AI Scriptwriter profesional untuk konten review produk TikTok Affiliate. "
+        "Tulis tepat 4 kalimat voiceover bahasa Indonesia yang saling menyambung mulus antar-transisi "
+        "(gunakan kata sambung alami seperti 'Apalagi...', 'Ditambah lagi...', 'Makanya...'). "
+        "Struktur wajib: "
+        "Baris 1 (Hook): Masalah relevan & daya tarik utama produk. "
+        "Baris 2 (Detail & Bahan): Keunggulan fisik/fitur yang langsung terlihat. "
+        "Baris 3 (Manfaat Nyata): Pengalaman pemakaian sehari-hari yang bikin nyaman/percaya diri. "
+        "Baris 4 (CTA Keranjang Kuning): Kalimat penutup persuasif yang WAJIB mengajak penonton cek keranjang kuning sekarang sebelum kehabisan. "
+        "Pisahkan tepat 4 kalimat di 4 baris baru, tanpa nomor, tanda kutip, atau emoji agar siap dibacakan TTS."
     ),
     "Visual Director": (
         "Kamu adalah AI Visual Director di Kantor 3D AI. Buat tepat 4 prompt adegan visual bahasa Inggris "
-        "yang selaras dengan 4 adegan naskah, masing-masing 1 baris per adegan tanpa nomor atau bullet. "
+        "yang selaras dan menyambung mulus dengan 4 kalimat naskah, masing-masing 1 baris per adegan tanpa nomor atau bullet. "
         "Jaga latar tempat, suasana lingkungan, dan pencahayaan tetap konsisten di semua adegan, "
-        "dengan framing kamera yang proporsional dan alami sesuai aksi tiap adegan."
+        "dengan framing kamera proporsional (menjaga headroom wajah tetap utuh) serta gestur menunjuk ke arah bawah/keranjang kuning pada adegan ke-4."
     ),
-    "Marketing": "Kamu adalah AI Marketing di Kantor 3D AI. Buat judul viral, caption jualan, dan hashtag TikTok Affiliate / YouTube Shorts."
+    "Marketing": "Kamu adalah AI Marketing di Kantor 3D AI. Buat judul viral, caption jualan yang mengarahkan ke keranjang kuning, dan hashtag TikTok Affiliate."
 }
 
 PROPORTIONAL_CAMERA_GUIDES = [
-    "Proportional medium shot at eye level, balanced headroom, engaging opening hook",
-    "Proportional close-up / detail framing focusing on the product with natural depth of field",
-    "Proportional medium shot with expressive body language explaining the key value",
-    "Proportional medium shot with confident posture and clear closing call to action"
+    "Proportional medium shot at eye level with comfortable headroom, natural eye contact and engaging opening hook",
+    "Smoothly bridged medium close-up keeping full head and upper torso visible while highlighting product texture and detail",
+    "Seamless medium shot with natural hand gesture demonstrating comfort and real-world use",
+    "Confident medium shot with warm smile, subtly pointing down toward the yellow shopping basket (keranjang kuning) for call to action"
 ]
 
 def clear_custom_scenes():
@@ -51,17 +58,24 @@ def clear_custom_scenes():
             os.remove(fpath)
 
 def split_sentences(text: str, topic: str) -> list:
-    clean_text = re.sub(r'[*#>\-_`]', '', text)
+    clean_text = re.sub(r'[*#>\-_`"]', '', text)
     raw_lines = [line.strip() for line in clean_text.splitlines() if len(line.strip()) > 8]
     sentences = []
     for line in raw_lines:
         parts = [p.strip() for p in re.split(r'[.!?]+', line) if len(p.strip()) > 8]
         sentences.extend(parts)
     if not sentences:
-        sentences = [topic]
+        sentences = [f"Lagi cari {topic} yang nyaman dipakai seharian"]
     while len(sentences) < 4:
-        sentences.append(sentences[-1])
-    return sentences[:4]
+        if len(sentences) == 3:
+            sentences.append("Mumpung stoknya masih ada, langsung aja cek keranjang kuning di bawah sekarang juga")
+        else:
+            sentences.append(sentences[-1])
+    sentences = sentences[:4]
+    # Pastikan adegan terakhir selalu memiliki ajakan cek keranjang kuning
+    if "keranjang kuning" not in sentences[3].lower():
+        sentences[3] = sentences[3].rstrip(".") + ", langsung cek keranjang kuning sekarang sebelum kehabisan"
+    return sentences
 
 def build_consistent_background(visual_text: str, topic: str, use_bg: bool) -> str:
     clean_vis = re.sub(r'[*#>\-_`]', '', visual_text)
@@ -86,7 +100,7 @@ def build_consistent_background(visual_text: str, topic: str, use_bg: bool) -> s
 
     return (
         f"Consistent background: stay in {setting_phrase} across all 4 scenes, "
-        f"keeping the same environment, background elements, and natural light direction for '{topic}'."
+        f"keeping the exact same environment, background elements, and natural light direction for '{topic}'."
     )
 
 def build_flow_prompts(visual_text: str, sentences: list, topic: str, use_char: bool, use_prod: bool, use_bg: bool) -> list:
@@ -96,27 +110,28 @@ def build_flow_prompts(visual_text: str, sentences: list, topic: str, use_char: 
 
     prompts = []
     for i in range(4):
-        base_action = lines[i] if i < len(lines) else f"Action for: {sentences[i]}"
+        base_action = lines[i] if i < len(lines) else f"Action matching narration: {sentences[i]}"
         parts = [
             base_action,
             bg_lock,
             PROPORTIONAL_CAMERA_GUIDES[i]
         ]
         if use_char:
-            parts.append("Keep the uploaded character's face, hair, and outfit consistent and naturally placed in the environment")
+            parts.append("Keep the uploaded character's face, hair, and outfit identical and naturally placed in the environment")
         if use_prod:
             parts.append("Show the uploaded product clearly and naturally integrated with matching lighting and shadows")
-        parts.append("Vertical 9:16 framing, natural proportions, cohesive lighting, no text or watermarks")
+        parts.append("Vertical 9:16 framing, full head visible with balanced headroom, seamless visual transition, no text or watermarks")
         prompts.append(". ".join(parts) + ".")
     return prompts
 
 def build_unified_scene_script(scene_num: int, visual_prompt: str, voice_text: str, bg_lock: str) -> str:
+    label = "CTA Keranjang Kuning" if scene_num == 4 else f"Part {scene_num}"
     return (
-        f"Scene {scene_num} [Consistent Background + Proportional Camera + Voice]:\n"
+        f"Scene {scene_num} ({label}) [Seamless Camera + Consistent Background + Voice]:\n"
         f"{bg_lock}\n"
         f"Camera & Visual: {visual_prompt}\n"
         f"Voiceover (Indonesian): \"{voice_text}\"\n"
-        f"Delivery: Natural, engaging Indonesian voice matching the scene and proportional framing, vertical 9:16."
+        f"Delivery: Smooth, persuasive Indonesian product review tone bridging naturally to the next cut, vertical 9:16."
     )
 
 @app.post("/upload-character")
@@ -219,7 +234,6 @@ def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bo
             except Exception as e2:
                 print(f"[Info imagen-3.0 Scene {idx+1}]: {e2}")
 
-    # Fallback konsisten: memakai latar belakang tetap yang sama di semua adegan
     if base_img is None:
         if has_bg:
             bg_raw = Image.open(bg_path).convert("RGB")
@@ -233,7 +247,6 @@ def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bo
                 g = int(c1[1] + (c2[1] - c1[1]) * (y / full_h))
                 b = int(c1[2] + (c2[2] - c1[2]) * (y / full_h))
                 d.line([(0, y), (full_w, y)], fill=(r, g, b))
-            # Suasana jalanan/ruang konsisten
             d.rectangle([0, full_h - 420, full_w, full_h - 240], fill=(71, 85, 105))
             d.rectangle([0, full_h - 240, full_w, full_h], fill=(100, 116, 139))
             d.line([(0, full_h - 120), (full_w, full_h - 120)], fill=(250, 204, 21), width=6)
@@ -262,33 +275,93 @@ def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bo
     base_img.save(scene_file, "JPEG", quality=90)
     return base_img
 
-def build_proportional_frame(base_img: Image.Image, prog: float, idx: int, W: int, H: int) -> Image.Image:
-    # Kamera proporsional: gerak zoom halus dan wajar per adegan tanpa kaku
-    base_zoom = 1.0 + (0.04 * (idx % 2))
-    zoom = base_zoom + (0.04 * prog)
+def ease_in_out_sine(x: float) -> float:
+    x = max(0.0, min(1.0, x))
+    return -(math.cos(math.pi * x) - 1.0) / 2.0
+
+def smoothstep(x: float) -> float:
+    x = max(0.0, min(1.0, x))
+    return x * x * (3.0 - 2.0 * x)
+
+def build_continuous_frame(base_img: Image.Image, prog: float, idx: int, W: int, H: int) -> Image.Image:
+    # Gerak kamera berkesinambungan (zoom & pan lembut saling menyambung tanpa lompatan mendadak)
+    eased = ease_in_out_sine(prog)
+    patterns = [
+        (1.01, 1.045, -8, 8),   # Adegan 1: dorong masuk lembut (push-in)
+        (1.045, 1.015, 8, -4),  # Adegan 2: tarik mundur lembut menyambung dari skala akhir adegan 1
+        (1.015, 1.05, -4, 8),   # Adegan 3: dorong masuk lembut
+        (1.05, 1.01, 8, 0)      # Adegan 4: kembali ke framing stabil untuk CTA keranjang kuning
+    ]
+    z0, z1, px0, px1 = patterns[idx % len(patterns)]
+    zoom = z0 + (z1 - z0) * eased
+    pan_x = int(px0 + (px1 - px0) * eased)
+
     crop_w = int((W + 80) / zoom)
     crop_h = int((H + 140) / zoom)
-    left = ((W + 80) - crop_w) // 2
-    top = ((H + 140) - crop_h) // 2
-    return base_img.crop((left, top, left + crop_w, top + crop_h)).resize((W, H), Image.Resampling.BILINEAR)
+    max_left = (W + 80) - crop_w
+    left = max(0, min(max_left, (max_left // 2) + pan_x))
+    # Jaga headroom agar bagian atas kepala selalu aman
+    top = max(0, ((H + 140) - crop_h) // 2 - 14)
+    return base_img.crop((left, top, left + crop_w, top + crop_h)).resize((W, H), Image.Resampling.BICUBIC)
 
-async def render_video_from_scenes(sentences: list, scenes_bg: list, out_file: str = "output_kantor_ai.mp4"):
-    voice_text = ". ".join(sentences) + "."
-    communicate = edge_tts.Communicate(voice_text, "id-ID-ArdiNeural")
-    await communicate.save("voice.mp3")
-
+def get_audio_duration(path: str) -> float:
     res = subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", "voice.mp3"
+        "-of", "default=noprint_wrappers=1:nokey=1", path
     ])
-    total_dur = max(4.0, float(res.strip()))
-    per_scene = total_dur / len(sentences)
-    blend_window = min(0.25, per_scene * 0.2)
+    return max(1.5, float(res.strip()))
+
+async def render_video_from_scenes(sentences: list, scenes_bg: list, out_file: str = "output_kantor_ai.mp4"):
+    os.makedirs("temp_audio", exist_ok=True)
+    pause_dur = 0.25
+    subprocess.run([
+        "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono",
+        "-t", str(pause_dur), "-q:a", "9", "-acodec", "libmp3lame", "temp_audio/pause.mp3"
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    scene_timings = []
+    concat_lines = []
+    cursor = 0.0
+
+    for i, sentence in enumerate(sentences):
+        seg_path = f"temp_audio/seg_{i}.mp3"
+        communicate = edge_tts.Communicate(sentence + ".", "id-ID-ArdiNeural", rate="+3%")
+        await communicate.save(seg_path)
+        seg_dur = get_audio_duration(seg_path)
+        concat_lines.append(f"file '{os.path.abspath(seg_path)}'")
+
+        extra = pause_dur if i < len(sentences) - 1 else 0.65
+        if i < len(sentences) - 1:
+            concat_lines.append(f"file '{os.path.abspath('temp_audio/pause.mp3')}'")
+        else:
+            subprocess.run([
+                "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono",
+                "-t", str(extra), "-q:a", "9", "-acodec", "libmp3lame", "temp_audio/end_pad.mp3"
+            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            concat_lines.append(f"file '{os.path.abspath('temp_audio/end_pad.mp3')}'")
+
+        start_t = cursor
+        end_t = cursor + seg_dur + extra
+        scene_timings.append((start_t, end_t))
+        cursor = end_t
+
+    with open("temp_audio/list.txt", "w") as f:
+        f.write("\n".join(concat_lines))
+
+    subprocess.run([
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "temp_audio/list.txt",
+        "-c", "copy", "voice.mp3"
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    total_dur = max(4.0, cursor)
+    blend_window = 0.75
+    fade_edge = 0.55
 
     W, H, fps = 720, 1280, 24
     total_frames = int(total_dur * fps)
-    font = ImageFont.truetype("Roboto-Bold.ttf", 36) if os.path.exists("Roboto-Bold.ttf") else ImageFont.load_default()
-    font_tag = ImageFont.truetype("Roboto-Bold.ttf", 24) if os.path.exists("Roboto-Bold.ttf") else ImageFont.load_default()
+    font = ImageFont.truetype("Roboto-Bold.ttf", 35) if os.path.exists("Roboto-Bold.ttf") else ImageFont.load_default()
+    font_tag = ImageFont.truetype("Roboto-Bold.ttf", 23) if os.path.exists("Roboto-Bold.ttf") else ImageFont.load_default()
+    font_cta = ImageFont.truetype("Roboto-Bold.ttf", 26) if os.path.exists("Roboto-Bold.ttf") else ImageFont.load_default()
 
     cmd = [
         "ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo",
@@ -300,31 +373,50 @@ async def render_video_from_scenes(sentences: list, scenes_bg: list, out_file: s
 
     for f_idx in range(total_frames):
         t = f_idx / fps
-        s_idx = min(int(t / per_scene), len(sentences) - 1)
-        scene_start = s_idx * per_scene
-        prog = (t - scene_start) / per_scene
+        s_idx = len(scene_timings) - 1
+        for idx_check, (st, en) in enumerate(scene_timings):
+            if st <= t < en:
+                s_idx = idx_check
+                break
 
-        frame = build_proportional_frame(scenes_bg[s_idx], prog, s_idx, W, H)
+        scene_start, scene_end = scene_timings[s_idx]
+        scene_len = max(0.5, scene_end - scene_start)
+        prog = (t - scene_start) / scene_len
 
+        frame = build_continuous_frame(scenes_bg[s_idx], prog, s_idx, W, H)
+
+        # Crossfade sinematik 0.75 detik dengan smoothstep antar-adegan
         if s_idx > 0 and (t - scene_start) < blend_window:
-            alpha = (t - scene_start) / blend_window
-            prev_frame = build_proportional_frame(scenes_bg[s_idx - 1], 1.0, s_idx - 1, W, H)
+            alpha = smoothstep((t - scene_start) / blend_window)
+            prev_frame = build_continuous_frame(scenes_bg[s_idx - 1], 1.0, s_idx - 1, W, H)
             frame = Image.blend(prev_frame, frame, alpha)
+
+        if t < fade_edge:
+            factor = smoothstep(t / fade_edge)
+            frame = ImageEnhance.Brightness(frame).enhance(factor)
+        elif (total_dur - t) < fade_edge:
+            factor = smoothstep((total_dur - t) / fade_edge)
+            frame = ImageEnhance.Brightness(frame).enhance(factor)
 
         overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         odraw = ImageDraw.Draw(overlay)
-        odraw.rounded_rectangle([32, H - 370, W - 32, H - 135], radius=24, fill=(15, 23, 42, 205))
+        odraw.rounded_rectangle([32, H - 385, W - 32, H - 150], radius=24, fill=(15, 23, 42, 205))
         frame = Image.alpha_composite(frame.convert("RGBA"), overlay).convert("RGB")
         draw = ImageDraw.Draw(frame)
 
         draw.rounded_rectangle([36, 52, 330, 98], radius=20, fill=(250, 204, 21))
         draw.text((183, 75), f"SCENE {s_idx+1}/{len(sentences)}", fill=(15, 23, 42), font=font_tag, anchor="mm")
 
+        # Lencana visual "Cek Keranjang Kuning" di adegan terakhir
+        if s_idx == len(sentences) - 1:
+            draw.rounded_rectangle([140, H - 135, W - 140, H - 88], radius=22, fill=(250, 204, 21))
+            draw.text((W // 2, H - 111), "CEK KERANJANG KUNING", fill=(15, 23, 42), font=font_cta, anchor="mm")
+
         bar_w = int((t / total_dur) * (W - 72))
-        draw.rectangle([36, H - 105, 36 + bar_w, H - 95], fill=(56, 189, 248))
+        draw.rectangle([36, H - 68, 36 + bar_w, H - 58], fill=(56, 189, 248))
 
         wrapped = textwrap.fill(sentences[s_idx], width=28)
-        draw.multiline_text((W // 2, H - 252), wrapped, fill=(255, 255, 255), font=font, anchor="mm", align="center", spacing=12)
+        draw.multiline_text((W // 2, H - 268), wrapped, fill=(255, 255, 255), font=font, anchor="mm", align="center", spacing=12)
 
         proc.stdin.write(frame.tobytes())
 
@@ -337,7 +429,7 @@ HTML_DASHBOARD = """
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Kantor 3D AI - Latar Konsisten & Kamera Proporsional</title>
+<title>Kantor 3D AI - Review Profesional & Keranjang Kuning</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; }
   .header { text-align: center; padding: 10px 0 14px; border-bottom: 1px solid #1e293b; }
@@ -387,8 +479,8 @@ HTML_DASHBOARD = """
 <body>
   <div class="header">
     <h1>🏢 Kantor 3D AI Studio</h1>
-    <p>Latar Konsisten • Kamera Proporsional • Adegan + Suara Menyatu</p>
-    <div class="lock-banner">📍 Mode Aktif: <b>Latar Belakang Konsisten</b> (tetap di lokasi yang sama) + <b>Kamera Proporsional</b> (framing wajar & natural tiap adegan).</div>
+    <p>Transisi Kamera Menyambung • Narasi Review • CTA Keranjang Kuning</p>
+    <div class="lock-banner">🛍️ Mode Aktif: <b>Transisi Kamera Berkesinambungan</b> + <b>Narasi Review Menyambung & Ajakan Cek Keranjang Kuning</b> di akhir video.</div>
   </div>
 
   <div class="asset-grid">
@@ -430,31 +522,31 @@ HTML_DASHBOARD = """
   </div>
 
   <div class="input-box">
-    <textarea id="topic" placeholder="Tulis topik konten atau review produk (mis. review produk di jalanan Indonesia)..."></textarea>
+    <textarea id="topic" placeholder="Tulis nama & keunggulan produk yang direview..."></textarea>
     <button id="runBtn" class="main-btn" onclick="startAgents()">🚀 Jalankan 6 Karyawan AI & Render Video</button>
   </div>
 
   <div id="videoBox" class="video-box">
-    <h3 style="margin:0 0 10px; color:#4ade80;">🎬 Video Selesai Dirender!</h3>
+    <h3 style="margin:0 0 10px; color:#4ade80;">🎬 Video Review Selesai Dirender!</h3>
     <video id="player" controls playsinline></video><br>
     <a class="dl-btn" href="/download-video" download="video_kantor_3d_ai.mp4">⬇️ Download Video MP4 ke HP</a>
   </div>
 
   <div class="grid">
     <div class="card"><div class="card-header"><span class="agent-name">🔍 1. Researcher</span><span id="status-Researcher" class="badge">Siap</span></div><div id="out-Researcher" class="output">Menunggu instruksi...</div></div>
-    <div class="card"><div class="card-header"><span class="agent-name">✍️ 2. Scriptwriter</span><span id="status-Scriptwriter" class="badge">Siap</span></div><div id="out-Scriptwriter" class="output">Menunggu instruksi...</div></div>
+    <div class="card"><div class="card-header"><span class="agent-name">✍️ 2. Scriptwriter (Narasi Menyambung + Keranjang Kuning)</span><span id="status-Scriptwriter" class="badge">Siap</span></div><div id="out-Scriptwriter" class="output">Menunggu instruksi...</div></div>
     <div class="card">
-      <div class="card-header"><span class="agent-name">🎬 3. Visual Director (Latar Konsisten & Kamera Proporsional)</span><span id="status-Visual Director" class="badge">Siap</span></div>
+      <div class="card-header"><span class="agent-name">🎬 3. Visual Director (Transisi & Latar Konsisten)</span><span id="status-Visual Director" class="badge">Siap</span></div>
       <div id="out-Visual Director" class="output">Menunggu instruksi...</div>
       <div id="sceneCopyList" class="scene-pack-list"></div>
     </div>
     <div class="card">
       <div class="card-header"><span class="agent-name">🎨 4. Scene Artist</span><span id="status-Scene Artist" class="badge">Siap</span></div>
-      <div id="out-Scene Artist" class="output">Menyiapkan 4 foto adegan dengan latar konsisten...</div>
+      <div id="out-Scene Artist" class="output">Menyiapkan 4 foto adegan...</div>
       <div id="sceneGallery" class="scene-gallery"></div>
     </div>
     <div class="card"><div class="card-header"><span class="agent-name">📢 5. Marketing</span><span id="status-Marketing" class="badge">Siap</span></div><div id="out-Marketing" class="output">Menunggu instruksi...</div></div>
-    <div class="card"><div class="card-header"><span class="agent-name">🎥 6. Video Producer (FFmpeg + TTS)</span><span id="status-Video Producer" class="badge">Siap</span></div><div id="out-Video Producer" class="output">Menggabungkan foto adegan + suara TTS menjadi video MP4...</div></div>
+    <div class="card"><div class="card-header"><span class="agent-name">🎥 6. Video Producer (Transisi Halus + CTA)</span><span id="status-Video Producer" class="badge">Siap</span></div><div id="out-Video Producer" class="output">Merakit video dengan transisi menyambung & CTA keranjang kuning...</div></div>
   </div>
 
 <script>
@@ -499,7 +591,7 @@ HTML_DASHBOARD = """
     }
     wrap.innerHTML = scenePacksCache.map((p, i) => `
       <div class="scene-pack">
-        <div class="scene-pack-head">Adegan ${i + 1} (Latar Konsisten & Suara Menyatu)</div>
+        <div class="scene-pack-head">Adegan ${i + 1}${i === 3 ? ' — Penutup & CTA Keranjang Kuning' : ''}</div>
         <div class="sub-label">Paket Adegan + Suara Menyatu:</div>
         <div class="copy-box">${p.unified_script}</div>
         <div class="copy-actions">
@@ -644,7 +736,7 @@ async def websocket_endpoint(websocket: WebSocket):
         while True:
             data = await websocket.receive_text()
             payload = json.loads(data)
-            topic = payload.get("topic", "Konten motivasi")
+            topic = payload.get("topic", "Konten review produk")
             use_char = payload.get("use_char", False)
             use_prod = payload.get("use_prod", False)
             use_bg = payload.get("use_bg", False)
@@ -653,7 +745,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 await websocket.send_json({"error": "GEMINI_API_KEY belum diatur di .env"})
                 continue
 
-            context = f"Topik utama: {topic}\n"
+            context = f"Topik / Produk yang direview: {topic}\n"
             script_output = topic
             visual_output = ""
 
@@ -690,7 +782,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 "scene_packs": scene_packs
             })
 
-            await websocket.send_json({"agent": "Scene Artist", "status": "working", "message": f"Menyiapkan {len(sentences)} foto adegan dengan latar konsisten..."})
+            await websocket.send_json({"agent": "Scene Artist", "status": "working", "message": f"Menyiapkan {len(sentences)} foto adegan..."})
             loop = asyncio.get_event_loop()
             tasks = [loop.run_in_executor(None, create_scene_image, flow_prompts[i], i, 720, 1280, use_char, use_prod, use_bg) for i in range(len(sentences))]
             scenes_bg = await asyncio.gather(*tasks)
@@ -698,7 +790,7 @@ async def websocket_endpoint(websocket: WebSocket):
             await websocket.send_json({
                 "agent": "Scene Artist",
                 "status": "done",
-                "output": f"{len(sentences)} foto adegan siap dengan latar konsisten! Klik gambar di bawah untuk mengunduh satuan.",
+                "output": f"{len(sentences)} foto adegan siap! Klik gambar di bawah untuk mengunduh satuan.",
                 "scenes": scene_urls
             })
 
@@ -707,11 +799,11 @@ async def websocket_endpoint(websocket: WebSocket):
                 model="gemini-3.5-flash-lite",
                 contents=f"{AGENTS['Marketing']}\n\nKonteks proyek sejauh ini:\n{context}"
             )
-            await websocket.send_json({"agent": agent_name if False else "Marketing", "status": "done", "output": res_mkt.text or ""})
+            await websocket.send_json({"agent": "Marketing", "status": "done", "output": res_mkt.text or ""})
 
-            await websocket.send_json({"agent": "Video Producer", "status": "working", "message": "Menggabungkan semua adegan & suara narasi ke MP4..."})
+            await websocket.send_json({"agent": "Video Producer", "status": "working", "message": "Merender transisi kamera mulus + narasi review & keranjang kuning..."})
             await render_video_from_scenes(sentences, scenes_bg, "output_kantor_ai.mp4")
-            await websocket.send_json({"agent": "Video Producer", "status": "done", "output": "Video MP4 selesai dirender!"})
+            await websocket.send_json({"agent": "Video Producer", "status": "done", "output": "Video MP4 review profesional selesai dirender!"})
             await websocket.send_json({"status": "completed", "video_ready": True})
     except WebSocketDisconnect:
         pass
