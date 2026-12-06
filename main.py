@@ -15,12 +15,15 @@ os.makedirs("static/scenes", exist_ok=True)
 os.makedirs("uploads/scenes", exist_ok=True)
 os.makedirs("uploads/characters", exist_ok=True)
 
-app = FastAPI(title="Kantor 3D AI - Final Studio")
+app = FastAPI(title="A&S Studio Creaktiv - Kantor 3D AI")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 API_KEY = os.getenv("GEMINI_API_KEY", "")
 client = genai.Client(api_key=API_KEY) if API_KEY else None
+
+TEXT_MODEL = "gemini-3.5-flash-lite"
+IMAGE_MODEL = "gemini-2.5-flash-image"
 
 MENU_CONFIG = {
     "affiliate": {
@@ -79,25 +82,6 @@ AGE_VOICE_MAP = {
     "lansia": {"label": "Lansia 60+", "voice": "id-ID-ArdiNeural", "pitch": "-14Hz", "rate": "-10%"}
 }
 
-AFFILIATE_DIALOG_PROFILES = {
-    "adult_adult": [
-        {"role": "Dewasa 1", "voice": "id-ID-ArdiNeural", "pitch": "+0Hz", "rate": "+3%"},
-        {"role": "Dewasa 2", "voice": "id-ID-GadisNeural", "pitch": "+2Hz", "rate": "+3%"}
-    ],
-    "child_elder": [
-        {"role": "Anak", "voice": "id-ID-GadisNeural", "pitch": "+18Hz", "rate": "+8%"},
-        {"role": "Lansia 60+", "voice": "id-ID-ArdiNeural", "pitch": "-14Hz", "rate": "-10%"}
-    ],
-    "child_adult": [
-        {"role": "Anak", "voice": "id-ID-GadisNeural", "pitch": "+18Hz", "rate": "+8%"},
-        {"role": "Dewasa", "voice": "id-ID-ArdiNeural", "pitch": "+1Hz", "rate": "+3%"}
-    ],
-    "adult_elder": [
-        {"role": "Dewasa", "voice": "id-ID-GadisNeural", "pitch": "+2Hz", "rate": "+3%"},
-        {"role": "Lansia 60+", "voice": "id-ID-ArdiNeural", "pitch": "-14Hz", "rate": "-10%"}
-    ]
-}
-
 VISUAL_ROLE = (
     "Kamu adalah AI Visual Director di Kantor 3D AI. Buat prompt adegan visual bahasa Inggris "
     "(1 baris per adegan, tanpa nomor/bullet) dengan aturan kesinambungan ketat: "
@@ -120,9 +104,7 @@ UNBOXING_HAND_GUIDES = [
     "Top-down flat-lay POV shot: all unboxed items neatly arranged on the same surface for closing"
 ]
 
-def resolve_voice_profiles(menu_key: str, age_checks: list, aff_dialog_pair: str) -> list:
-    if menu_key == "affiliate" and aff_dialog_pair in AFFILIATE_DIALOG_PROFILES:
-        return AFFILIATE_DIALOG_PROFILES[aff_dialog_pair]
+def resolve_voice_profiles(age_checks: list) -> list:
     valid = [AGE_VOICE_MAP[k] for k in (age_checks or []) if k in AGE_VOICE_MAP]
     if not valid:
         return [AGE_VOICE_MAP["dewasa"]]
@@ -143,7 +125,6 @@ def clear_custom_scenes():
         fpath = os.path.join("uploads/scenes", fname)
         if os.path.isfile(fpath):
             os.remove(fpath)
-
 def chunk_subtitle_phrases(text: str, scene_idx: int, menu_key: str) -> list:
     words = text.split()
     tags_by_menu = {
@@ -179,7 +160,7 @@ def split_sentences(text: str, topic: str, mode: str, menu_key: str, profiles: l
     if menu_key == "affiliate" and "keranjang kuning" not in sentences[-1].lower():
         sentences[-1] = sentences[-1].rstrip(".") + ", langsung cek keranjang kuning sekarang"
 
-    if mode in ("dialogue_2", "dialogue_multi") or (menu_key != "affiliate" and len(profiles) > 1 and mode != "motion_only"):
+    if mode in ("dialogue_2", "dialogue_multi") or (len(profiles) > 1 and mode != "motion_only"):
         out = []
         for idx, s in enumerate(sentences):
             s_clean = re.sub(r'^(orang\s*\d+|anak|dewasa\s*\d*|lansia\s*60\+|kakek|nenek|adik)\s*:\s*', '', s, flags=re.IGNORECASE).strip()
@@ -252,7 +233,7 @@ def build_flow_prompts(visual_text: str, sentences: list, topic: str, use_char: 
         if "Anak" in age_labels and "Lansia 60+" in age_labels:
             parts.append("Natural interaction between a child and an elderly person (60+ years old)")
         if use_char and mode != "unboxing_hands":
-            if menu_key != "affiliate" and char_count >= 2:
+            if char_count >= 2:
                 parts.append(f"Keep all {char_count} uploaded characters consistent in face, hair, and outfit anchor across scenes")
             else:
                 parts.append("Keep uploaded character identity, face, and outfit anchor consistent")
@@ -328,7 +309,7 @@ def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bo
                 contents.append(Image.open(cp).convert("RGB"))
             if has_prod: contents.append(Image.open(prod_path).convert("RGB"))
             contents.append(scene_prompt)
-            res = client.models.generate_content(model="gemini-2.5-flash-image", contents=contents, config=types.GenerateContentConfig(response_modalities=["IMAGE", "TEXT"]))
+            res = client.models.generate_content(model=IMAGE_MODEL, contents=contents, config=types.GenerateContentConfig(response_modalities=["IMAGE", "TEXT"]))
             if res.candidates:
                 for part in res.candidates[0].content.parts:
                     if getattr(part, "inline_data", None) and part.inline_data.data:
@@ -360,10 +341,9 @@ def create_scene_image(scene_prompt: str, idx: int, W: int, H: int, use_char: bo
 
         canvas = base_img.convert("RGBA")
         if char_paths:
-            shown_chars = char_paths if menu_key != "affiliate" else char_paths[:1]
-            span = max(1, len(shown_chars))
+            span = max(1, len(char_paths))
             slot_w = min(300, (full_w - 60) // span)
-            for c_i, cp in enumerate(shown_chars):
+            for c_i, cp in enumerate(char_paths):
                 c_img = ImageOps.contain(Image.open(cp).convert("RGBA"), (slot_w, 410), Image.Resampling.LANCZOS)
                 cx = 30 + int((c_i + 0.5) * ((full_w - 60) / span)) - (c_img.width // 2)
                 cy = (full_h // 2) - 230
@@ -513,7 +493,6 @@ async def render_video_from_scenes(sentences: list, scenes_bg: list, mode: str, 
 
     proc.stdin.close()
     proc.wait()
-
 HTML_DASHBOARD = """
 <!DOCTYPE html>
 <html lang="id">
@@ -650,6 +629,7 @@ HTML_DASHBOARD = """
       <button type="button" class="home-btn" onclick="openMenu('cerita')">📖 Cerita</button>
     </div>
   </div>
+
   <div id="workspaceScreen" class="workspace">
     <div class="top-bar">
       <button type="button" class="back-btn" onclick="goBackHome()">⬅️</button>
@@ -667,23 +647,13 @@ HTML_DASHBOARD = """
         <option value="unboxing_hands">📦 Unboxing Gerakan Tangan (POV atas buka paket + flat-lay)</option>
       </select>
 
-      <div id="checklistVoiceBox" style="display:none;">
+      <div id="checklistVoiceBox">
         <span class="mode-label">🗣️ Usia Suara (Bisa Centang Lebih dari 1)</span>
         <div class="check-row">
           <label class="check-pill"><input type="checkbox" id="ageAnak" onchange="updateModeHint()"> Anak</label>
           <label class="check-pill"><input type="checkbox" id="ageDewasa" checked onchange="updateModeHint()"> Dewasa</label>
           <label class="check-pill"><input type="checkbox" id="ageLansia" onchange="updateModeHint()"> Lansia</label>
         </div>
-      </div>
-
-      <div id="affiliateDialogBox">
-        <label for="affDialogPair" class="mode-label">🗣️ Karakter Suara & Dialog Affiliate</label>
-        <select id="affDialogPair" class="mode-select" onchange="updateModeHint()">
-          <option value="adult_adult">Dewasa & Dewasa</option>
-          <option value="child_elder">Anak & Lansia 60+</option>
-          <option value="child_adult">Anak & Dewasa</option>
-          <option value="adult_elder">Dewasa & Lansia 60+</option>
-        </select>
       </div>
 
       <div id="modeHint" class="mode-hint"></div>
@@ -699,7 +669,7 @@ HTML_DASHBOARD = """
             <div id="charStatus_1" class="status-txt">Opsional.</div>
           </div>
         </div>
-        <button type="button" id="addCharBtn" class="plus-btn" style="display:none;" onclick="addCharacterSlot()">+ Tambah Karakter</button>
+        <button type="button" id="addCharBtn" class="plus-btn" onclick="addCharacterSlot()">+ Tambah Karakter</button>
       </div>
 
       <div class="upload-card" id="prodCard">
@@ -742,7 +712,7 @@ HTML_DASHBOARD = """
 <script>
   let currentMenu = 'affiliate', hasChar = false, charSlotCount = 1, hasProd = false, hasBg = false, scenePacksCache = [], researchItemsCache = [], researchRawText = '';
   const menuMeta = {
-    affiliate: { title: '🛍️ Affiliate', hint: 'Latar belakang dikunci • Foto produk aktif • Gaya dialog tersedia • Keranjang kuning aktif.' },
+    affiliate: { title: '🛍️ Affiliate', hint: 'Usia suara sama seperti Konten • Bisa tambah foto karakter 2 untuk dialog • Latar dikunci • Keranjang kuning aktif.' },
     konten: { title: '🎬 Konten', hint: 'Latar mengikuti alur/naskah (termasuk joged/nyanyi & tiru gerak) • Foto produk disembunyikan • Tombol + karakter aktif.' },
     edukasi: { title: '🎓 Edukasi', hint: 'Fokus pengetahuan & penjelasan praktis • Latar mengikuti naskah • Foto produk disembunyikan • Tombol + karakter aktif.' },
     cerita: { title: '📖 Cerita', hint: 'Alur kisah & resolusi • Latar mengikuti alur cerita • Foto produk disembunyikan • Tombol + karakter aktif.' }
@@ -769,9 +739,8 @@ HTML_DASHBOARD = """
     const isAff = currentMenu === 'affiliate';
     document.getElementById('activeMenuTitle').innerText = menuMeta[currentMenu].title;
     document.getElementById('prodCard').style.display = isAff ? 'block' : 'none';
-    document.getElementById('addCharBtn').style.display = isAff ? 'none' : 'inline-block';
-    document.getElementById('checklistVoiceBox').style.display = isAff ? 'none' : 'block';
-    document.getElementById('affiliateDialogBox').style.display = isAff ? 'block' : 'none';
+    document.getElementById('addCharBtn').style.display = 'inline-block';
+    document.getElementById('checklistVoiceBox').style.display = 'block';
     document.getElementById('modeHint').innerText = menuMeta[currentMenu].hint;
   }
   function openMenu(m) {
@@ -821,15 +790,15 @@ HTML_DASHBOARD = """
   }
   function parseResearchOptions(rawText) {
     researchRawText = rawText || '';
-    const lines = researchRawText.split(/\\n+/).map(l => l.trim()).filter(l => l.length > 4);
+    const lines = researchRawText.split(/\n+/).map(l => l.trim()).filter(l => l.length > 4);
     const grouped = [];
     let current = '';
     for (const line of lines) {
-      if (/^(\\d+[\\).:-]|[•\\-*]|Opsi|Pilihan|Ide|Hook)/i.test(line) && current) {
+      if (/^(\d+[\).:-]|[•\-*]|Opsi|Pilihan|Ide|Hook)/i.test(line) && current) {
         grouped.push(current.trim());
         current = line;
       } else {
-        current = current ? (current + '\\n' + line) : line;
+        current = current ? (current + '\n' + line) : line;
       }
     }
     if (current) grouped.push(current.trim());
@@ -838,7 +807,7 @@ HTML_DASHBOARD = """
   function selectResearchItem(idx, el) {
     const txt = researchItemsCache[idx];
     if (!txt) return;
-    const cleanTopic = txt.replace(/^(\\d+[\\).:-]|[•\\-*])\\s*/, '').trim();
+    const cleanTopic = txt.replace(/^(\d+[\).:-]|[•\-*])\s*/, '').trim();
     const box = document.getElementById('topic');
     box.value = cleanTopic;
     document.querySelectorAll('.res-item').forEach(node => node.classList.remove('selected'));
@@ -962,7 +931,7 @@ HTML_DASHBOARD = """
   }
   function startAgents() {
     if (!ws || ws.readyState !== WebSocket.OPEN) return alert('Koneksi sedang menyambung ulang, coba klik lagi 2 detik lagi.');
-    const topic = document.getElementById('topic').value.trim(), mode = document.getElementById('reviewMode').value, aff_dialog_pair = document.getElementById('affDialogPair').value, age_checks = getCheckedAges();
+    const topic = document.getElementById('topic').value.trim(), mode = document.getElementById('reviewMode').value, age_checks = getCheckedAges();
     if (!topic) return alert('Isi topik atau arahan terlebih dahulu!');
     document.getElementById('videoBox').style.display = 'none'; document.getElementById('sceneGallery').innerHTML = ''; document.getElementById('sceneCopyList').innerHTML = ''; document.getElementById('researchChoices').innerHTML = '';
     setButtonsDisabled(true); document.getElementById('runBtn').innerText = '⏳ 6 Karyawan AI Bekerja...';
@@ -971,7 +940,7 @@ HTML_DASHBOARD = """
       const el = document.getElementById('out-' + a); el.style.display = 'block'; el.innerText = 'Menunggu...';
     });
     const activeProd = (currentMenu === 'affiliate') ? hasProd : false;
-    ws.send(JSON.stringify({ action: 'full_run', menu: currentMenu, topic, mode, age_checks, aff_dialog_pair, use_char: hasChar, char_count: charSlotCount, use_prod: activeProd, use_bg: hasBg }));
+    ws.send(JSON.stringify({ action: 'full_run', menu: currentMenu, topic, mode, age_checks, use_char: hasChar, char_count: charSlotCount, use_prod: activeProd, use_bg: hasBg }));
   }
 </script>
 </body>
@@ -1005,8 +974,7 @@ async def websocket_endpoint(websocket: WebSocket):
             topic = payload.get("topic", "Konten video")
             mode = payload.get("mode", "voice")
             age_checks = payload.get("age_checks", ["dewasa"])
-            aff_dialog_pair = payload.get("aff_dialog_pair", "adult_adult")
-            profiles = resolve_voice_profiles(menu_key, age_checks, aff_dialog_pair)
+            profiles = resolve_voice_profiles(age_checks)
             use_char = payload.get("use_char", False)
             char_count = int(payload.get("char_count", 1))
             use_prod = bool(payload.get("use_prod", False)) and (menu_key == "affiliate")
@@ -1020,7 +988,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     await websocket.send_json({"agent": "Researcher", "status": "working", "message": f"Researcher meriset menu {m_cfg['label']}..."})
                     res = await asyncio.to_thread(
                         client.models.generate_content,
-                        model="gemini-3.5-flash-lite",
+                        model=TEXT_MODEL,
                         contents=(
                             f"{m_cfg['researcher_role']}\n"
                             "Buat 4 pilihan ide siap pakai bernomor 1. sampai 4. (masing-masing 1-2 kalimat singkat tanpa tanda bintang markdown).\n\n"
@@ -1037,7 +1005,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 line_target = "6 baris dialog" if mode == "dialogue_multi" else "4 baris"
                 bg_policy = "Kunci latar belakang konsisten di semua adegan." if menu_key == "affiliate" else "Latar mengikuti naskah/alur cerita dengan Action Bridge, Visual Anchor, dan Match Cut."
                 voice_note = f"Profil suara aktif: {', '.join([p['label'] for p in profiles])}."
-                char_note = f"Jumlah karakter aktif: {char_count} tokoh." if (menu_key != "affiliate" and char_count > 1) else ""
+                char_note = f"Jumlah karakter aktif: {char_count} tokoh." if char_count > 1 else ""
                 mode_note = f"Gaya: {mode} ({line_target}). {bg_policy} {voice_note} {char_note}".strip()
                 context = f"Menu: {m_cfg['label']}\nTopik: {topic}\n{mode_note}\n"
                 script_output, visual_output = topic, ""
@@ -1051,7 +1019,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     await websocket.send_json({"agent": agent_name, "status": "working", "message": f"{agent_name} sedang bekerja..."})
                     res = await asyncio.to_thread(
                         client.models.generate_content,
-                        model="gemini-3.5-flash-lite",
+                        model=TEXT_MODEL,
                         contents=f"{role_map[agent_name]}\n\n{mode_note}\n\nKonteks:\n{context}"
                     )
                     result_text = res.text or ""
@@ -1091,7 +1059,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 await websocket.send_json({"agent": "Marketing", "status": "working", "message": "Menyusun judul, caption & hashtag..."})
                 res_mkt = await asyncio.to_thread(
                     client.models.generate_content,
-                    model="gemini-3.5-flash-lite",
+                    model=TEXT_MODEL,
                     contents=f"{m_cfg['marketing_role']}\n\nKonteks:\n{context}"
                 )
                 await websocket.send_json({"agent": "Marketing", "status": "done", "output": res_mkt.text or ""})
